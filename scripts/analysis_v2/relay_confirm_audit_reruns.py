@@ -13,8 +13,11 @@ on another machine:
 * ``pilot``: the frozen classifier, end to end, on the weights of exploratory pilot runs in the local cache
   (``work/relay_band``), against the pilot's own committed analysis.
 * ``rerun``: re-train named runs with the committed code. A job is ``frozen:CELL:SEED:HEADS`` (the pre-registered
-  runner; any seed), ``resopt:ARM:SEED:HEADS`` (``relay_mlp_res_opt.py``) or ``stress:CELL:SEED:HEADS``
-  (``relay_stress_tests.py``).
+  runner; any seed), ``resopt:ARM:SEED:HEADS`` (``relay_mlp_res_opt.py``), ``stress:CELL:SEED:HEADS``
+  (``relay_stress_tests.py``) or ``phase2:CELL:SEED:HEADS`` (``relay_confirm_phase2.py``, the second pre-registered
+  study, on seeds 1048-1071).
+* ``tests2``: the second study's training function against ``relay_stress_tests.train_stress`` (which the first
+  audit tested), weight by weight, and its classifier against that script's on the same saved runs.
 * ``compare``: classify the re-trained runs with the committed classifiers and compare them, run by run, with the
   committed rows. Writes ``docs/results/v2_analysis/relay_confirm_audit_reruns.json``.
 
@@ -56,8 +59,9 @@ rc = load("relay_confirm")
 an = load("relay_confirm_analyze")
 ro = load("relay_mlp_res_opt")
 st = load("relay_stress_tests")
+p2 = load("relay_confirm_phase2") if Path(__file__).with_name("relay_confirm_phase2.py").exists() else None
 KINDS = {"frozen": "relay_confirm_results.json", "resopt": "relay_mlp_res_opt.json",
-         "stress": ("relay_stress_rope.json", "relay_stress_depth.json")}
+         "stress": ("relay_stress_rope.json", "relay_stress_depth.json"), "phase2": "relay_confirm_phase2_results.json"}
 
 
 # ---------------------------------------------------------------------------------------------------- tests
@@ -154,6 +158,45 @@ def run_tests() -> dict:
     return out
 
 
+def run_tests_phase2(work: Path) -> dict:
+    """The second study copies the training loop of ``relay_stress_tests.py``; check that the copy is the same loop
+    (weights after 300 steps), cell type by cell type, and that its classifier measures what the earlier one measures
+    (on those short runs and on every full re-run found under ``work/phase2``)."""
+    import torch
+
+    torch.set_num_threads(1)
+    out: dict = {"training": {}, "classifier": {}, "classifier_on_full_reruns": {}}
+    tmp = Path(tempfile.mkdtemp())
+
+    def measures_differ(path: Path) -> float:
+        with np.load(path, allow_pickle=False) as f:
+            arrays = {k: f[k] for k in f.files}
+        meta = {**json.loads(str(arrays["meta_json"])), "gate": "audit"}     # the earlier classifier reads this field
+        patched = tmp / f"gate_{path.name}"
+        np.savez(patched, **{**arrays, "meta_json": np.asarray(json.dumps(meta))})
+        a, b = p2.classify_p2_npz(path), st.classify_stress_npz(patched)
+        return max(abs(a[k] - b[k]) for k in ("loss_rep", "deep_decoy_over_clean", "relay_delta", "best_src_att", "r1_aligned"))
+
+    for cid, heads in (("M1-both05", 2), ("M1-attn05", 4), ("M2a-lr5e4-both025", 2), ("M2b-d128-both025", 2), ("R1-attn-2e3", 4),
+                       ("R1-mlp-2e3-both025", 2), ("D1-abs-l01_05-24k", 2), ("D1-rope-24k", 4)):
+        c = p2.CELL_MAP[cid]
+        job = p2.make_job(c, 300, heads, steps_override=300)
+        new = p2.train_p2(job)[0].state_dict()
+        cell = st.StressCell(cid, "audit", n_layer=c.n_layer, use_rope=c.use_rope, attn_only=c.attn_only, lr=c.lr,
+                             batch_size=c.batch_size, optimizer=c.optimizer, weight_decay=c.weight_decay,
+                             warmup_steps=c.warmup_steps, steps=c.steps, d_model=c.d_model, rep_min=c.rep_min,
+                             attn_out_scale=c.attn_out_scale, mlp_out_scale=c.mlp_out_scale)
+        old = st.train_stress(st.make_stress_job(cell, 300, heads, steps_override=300))[0].state_dict()
+        out["training"][f"{cid}_h{heads}"] = max(float((new[k] - old[k]).abs().max()) for k in new)
+        p2.run_one((job, str(tmp), True))
+        out["classifier"][f"{cid}_h{heads}"] = measures_differ(tmp / f"{job['name']}.npz")
+    for path in sorted((work / "phase2").glob("*.npz")):
+        out["classifier_on_full_reruns"][path.stem] = measures_differ(path)
+    out["training_identical"] = all(v == 0.0 for v in out["training"].values())
+    out["classifier_measures_identical"] = all(v == 0.0 for v in {**out["classifier"], **out["classifier_on_full_reruns"]}.values())
+    return out
+
+
 # ------------------------------------------------------------------------------- the classifier on pilot weights
 def classifier_on_pilot(cache: Path, limit: int) -> dict:
     pp = load("relay_period_pilot")
@@ -215,6 +258,8 @@ def rerun_one(args: tuple[str, str]) -> str:
         return ro.run_one((job, str(out)))
     if kind == "stress":
         return st.run_one((st.make_stress_job(st.CELL_MAP[cid], seed, heads), str(out)))
+    if kind == "phase2":
+        return p2.run_one((p2.make_job(p2.CELL_MAP[cid], seed, heads), str(out), False))
     raise ValueError(item)
 
 
@@ -227,7 +272,7 @@ def compare(work: Path) -> dict:
         committed = {}
         for name in ([names] if isinstance(names, str) else names):
             committed.update({r["name"]: r for r in json.loads((RESULTS / name).read_text())["runs"]})
-        classify = st.classify_stress_npz if kind == "stress" else an.classify_npz
+        classify = {"stress": st.classify_stress_npz, "phase2": p2.classify_p2_npz if p2 else None}.get(kind, an.classify_npz)
         rows = []
         for f in sorted(p for p in folder.glob("*.npz") if not p.name.endswith(".tmp.npz")):
             row = classify(f)
@@ -250,8 +295,9 @@ def compare(work: Path) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("what", choices=("tests", "pilot", "rerun", "compare"))
-    ap.add_argument("items", nargs="*", help="for rerun: frozen:CELL:SEED:HEADS, resopt:ARM:SEED:HEADS, stress:CELL:SEED:HEADS")
+    ap.add_argument("what", choices=("tests", "tests2", "pilot", "rerun", "compare"))
+    ap.add_argument("items", nargs="*", help="for rerun: frozen:CELL:SEED:HEADS, resopt:ARM:SEED:HEADS, stress:CELL:SEED:HEADS, "
+                                             "phase2:CELL:SEED:HEADS")
     ap.add_argument("--work", type=Path, default=REPO / "work" / "relay_confirm_audit")
     ap.add_argument("--pilot-cache", type=Path, default=REPO / "work" / "relay_band")
     ap.add_argument("--limit", type=int, default=120, help="for pilot: the number of pilot runs to classify")
@@ -269,6 +315,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.what == "tests":
         result["tests"] = run_tests()
         print(json.dumps(result["tests"], indent=1))
+    elif args.what == "tests2":
+        result["tests_phase2"] = run_tests_phase2(args.work)
+        print(json.dumps(result["tests_phase2"], indent=1))
     elif args.what == "pilot":
         result["frozen_classifier_on_pilot_weights"] = classifier_on_pilot(args.pilot_cache, args.limit)
         print(json.dumps(result["frozen_classifier_on_pilot_weights"], indent=1))

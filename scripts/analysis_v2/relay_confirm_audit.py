@@ -16,6 +16,11 @@ per-run rows alone it
 The saved weights are on the server, so the categories themselves are not recomputed from weights here; a sample of
 runs was re-trained locally instead (``relay_confirm_audit_reruns.py``).
 
+The second pre-registered study (``docs/results/relay_confirmation_phase2_preregistration.md``; 16 cells, 384 runs on
+the fresh seeds 1048-1071; rows in ``relay_confirm_phase2_results.json``) is recomputed the same way when its rows are
+present: design, categories, the eleven comparisons, their dependence on the two thresholds of the behavioural rule,
+and each cell against the post hoc cell of the same configuration on the earlier seeds.
+
 Usage, from the repository root (numpy only): ``python scripts/analysis_v2/relay_confirm_audit.py``. Writes
 ``docs/results/v2_analysis/relay_confirm_audit.json``.
 """
@@ -64,7 +69,7 @@ def mcnemar(xs: list[bool], ys: list[bool]) -> float:
 
 
 def tier(kx: int, ky: int, n: int) -> str:
-    hi, lo, diff = (16, 8, 8) if n == 24 else (32, 16, 16)
+    hi, lo, diff = {12: (8, 4, 4), 24: (16, 8, 8), 48: (32, 16, 16)}[n]
     return "flip" if kx >= hi and ky <= lo else "shift" if kx - ky >= diff else "unconfirmed"
 
 
@@ -128,6 +133,126 @@ def pilot_calibration(entries: list[tuple[int, int, float]], joint: float, draws
 def works(r: dict) -> bool:
     """One behavioural rule for every architecture: the two-token key is used and the loss is at the textbook level."""
     return bool(math.isfinite(r["loss_rep"]) and r["loss_rep"] < GOOD_LOSS and r["deep_decoy_over_clean"] >= 0.9)
+
+
+# --------------------------------------------------------------------------- the second pre-registered study
+P2_COMPARISONS = {  # registered name: (stored key, X, Y, head count or None for all 24 seeds)
+    "PM1a": ("PM1a_both05_vs_base", "M1-both05", "M1-base", None),
+    "PM1b": ("PM1b_both025_vs_base", "M1-both025", "M1-base", None),
+    "PM1c": ("PM1c_both05_vs_attn05", "M1-both05", "M1-attn05", None),
+    "PM1d": ("PM1d_both05_vs_mlp05", "M1-both05", "M1-mlp05", None),
+    "PM2a": ("PM2a_lr5e4_both025_vs_base", "M2a-lr5e4-both025", "M2a-lr5e4-base", None),
+    "EM2b": ("EM2b_d128_both025_vs_base", "M2b-d128-both025", "M2b-d128-base", None),
+    "PR1_all": ("PR1_rope_mlp_2e3_all", "R1-mlp-2e3-both025", "R1-mlp-2e3-base", None),
+    "PR1_h2": ("PR1_rope_mlp_2e3_h2", "R1-mlp-2e3-both025", "R1-mlp-2e3-base", 2),
+    "PD1_all": ("PD1_4L_rope_vs_abs_all", "D1-rope-24k", "D1-abs-24k", None),
+    "PD1_h2": ("PD1_4L_rope_vs_abs_h2", "D1-rope-24k", "D1-abs-24k", 2),
+    "ED1": ("ED1_4L_abs_l01_vs_base", "D1-abs-l01_05-24k", "D1-abs-24k", None)}
+# the post hoc cell (seeds 1000-1023) with the same configuration; the three 4-layer cells ran 12,000 steps there
+P2_EARLIER = {"M1-base": ("relay_mlp_res_opt", "MLP-wu-lr1e-3"), "M1-attn05": ("relay_mlp_res_opt", "MLP-wu-lr1e-3-c05"),
+              "M1-mlp05": ("relay_mlp_res_opt", "MLP-wu-lr1e-3-m05"), "M1-both05": ("relay_mlp_res_opt", "MLP-wu-lr1e-3-both05"),
+              "M1-both025": ("relay_mlp_res_opt", "MLP-wu-lr1e-3-both025"), "M2a-lr5e4-base": ("relay_mlp_diag", "MLP-lr5e-4"),
+              "R1-attn-1e3": ("relay_stress_rope", "ROPE-attn-mid"), "R1-mlp-2e3-base": ("relay_stress_depth", "ROPE-mlp-wu-lr2e-3"),
+              "R1-mlp-2e3-both025": ("relay_stress_depth", "ROPE-mlp-wu-lr2e-3-both025"),
+              "D1-abs-24k": ("relay_stress_depth", "L4-abs-mlp-wu"), "D1-rope-24k": ("relay_stress_depth", "L4-rope-mlp-wu"),
+              "D1-abs-l01_05-24k": ("relay_stress_depth", "L4-abs-mlp-wu-l01_05")}
+P2_LOSS_GRID, P2_DECOY_GRID = (0.25, 0.3, 0.35, 0.5), (0.85, 0.9, 0.95)
+
+
+def phase2_audit() -> dict | None:
+    path = RESULTS / "relay_confirm_phase2_results.json"
+    if not path.exists():
+        return None
+    stored = json.loads(path.read_text())
+    rows = stored["runs"]
+    by: dict[str, dict[int, dict]] = defaultdict(dict)
+    for r in rows:
+        if r["seed"] in by[r["cell_id"]]:
+            raise ValueError(f"duplicate run {r['name']}")
+        by[r["cell_id"]][r["seed"]] = r
+    want = {**{s: 2 for s in range(1048, 1060)}, **{s: 4 for s in range(1060, 1072)}}
+    problems = [cid for cid, d in by.items() if {s: r["n_head"] for s, r in d.items()} != want]
+
+    def bt(r: dict, loss: float = GOOD_LOSS, decoy: float = 0.9) -> bool:
+        return bool(math.isfinite(r["loss_rep"]) and r["loss_rep"] < loss and r["deep_decoy_over_clean"] >= decoy)
+
+    def rule(r: dict) -> str:                            # the rows do not carry what separates S from M
+        if not math.isfinite(r["loss_rep"]) or r["loss_rep"] >= 2.0:
+            return "U"
+        return "T_beh" if bt(r) else "R" if r["relay_delta"] != 0 else "S or M"
+
+    differ = [r["name"] for r in rows if r["is_bt"] != bt(r) or rule(r) not in (r["cat"], "S or M") or
+              (rule(r) == "S or M" and r["cat"] not in "SM")]
+
+    def compare(x: str, y: str, heads: int | None, loss: float = GOOD_LOSS, decoy: float = 0.9) -> dict:
+        seeds = sorted(s for s in by[x] if s in by[y] and (heads is None or want[s] == heads))
+        xs, ys = [bt(by[x][s], loss, decoy) for s in seeds], [bt(by[y][s], loss, decoy) for s in seeds]
+        return {"n": len(seeds), "x": sum(xs), "y": sum(ys), "mcnemar_p": mcnemar(xs, ys), "tier": tier(sum(xs), sum(ys), len(seeds))}
+
+    comparisons, disagree = {}, []
+    for name, (key, x, y, heads) in P2_COMPARISONS.items():
+        mine, theirs = compare(x, y, heads), stored["comparisons"][key]
+        if (theirs["n"], theirs["kx"], theirs["ky"], theirs["verdict"]) != (mine["n"], mine["x"], mine["y"], mine["tier"]) \
+                or abs(theirs["mcnemar_p"] - mine["mcnemar_p"]) > 1e-5:
+            disagree.append(name)
+        grid = {f"loss<{lo:g},decoy>={de:g}": compare(x, y, heads, lo, de) for lo, de in product(P2_LOSS_GRID, P2_DECOY_GRID)}
+        comparisons[name] = {"x": x, "y": y, "heads": heads, **mine,
+                             "tiers_on_the_threshold_grid": dict(Counter(g["tier"] for g in grid.values())),
+                             "grid_points_with_another_tier": {k: [g["x"], g["y"], g["tier"]] for k, g in grid.items()
+                                                               if g["tier"] != mine["tier"]}}
+    cells = {}
+    for cid, d in by.items():
+        rs = list(d.values())
+        cells[cid] = {"B_T": {"all": sum(bt(r) for r in rs), **{f"h{nh}": sum(bt(r) for r in rs if r["n_head"] == nh) for nh in (2, 4)}},
+                      "categories": dict(Counter(r["cat"] for r in rs)),
+                      "B_T_with_a_relay_offset": sum(bt(r) and r["relay_delta"] != 0 for r in rs),
+                      "B_T_by_loss_threshold": {f"{lo:g}": sum(bt(r, lo) for r in rs) for lo in P2_LOSS_GRID},
+                      "B_T_by_decoy_threshold": {f"{de:g}": sum(bt(r, GOOD_LOSS, de) for r in rs) for de in P2_DECOY_GRID},
+                      "runs_whose_reading_depends_on_the_threshold": sorted(
+                          r["name"] for r in rs if len({bt(r, lo, de) for lo, de in product(P2_LOSS_GRID[:3], P2_DECOY_GRID)}) == 2)}
+    earlier = {}
+    for cid, (name, old_id) in P2_EARLIER.items():
+        old = [r for r in json.loads((RESULTS / f"{name}.json").read_text())["runs"] if r["cell_id"] == old_id]
+        new = list(by[cid].values())
+        k = lambda rs, nh=None: sum(works(r) for r in rs if nh in (None, r["n_head"]))
+        earlier[cid] = {"post_hoc_cell": old_id, "post_hoc": [k(old), k(old, 2), k(old, 4)], "fresh": [k(new), k(new, 2), k(new, 4)],
+                        "exact_p_all": exact_r_by_2([k(old), k(new)], [len(old), len(new)]),
+                        "exact_p_2_heads": exact_r_by_2([k(old, 2), k(new, 2)], [12, 12]),
+                        "pooled_2_heads_against_4_heads": [k(old, 2) + k(new, 2), k(old, 4) + k(new, 4)],
+                        "exact_p_heads_pooled": exact_r_by_2([k(old, 2) + k(new, 2), k(old, 4) + k(new, 4)], [24, 24])}
+    # not registered: does the early layer-0 measure of the first study tell the runs of one cell apart here?
+    early = {}
+    for cid, d in sorted(by.items()):
+        formed = [r for r in d.values() if r["cat"] != "U"]
+        if min(sum(bt(r) for r in formed), sum(not bt(r) for r in formed)) < 3:
+            continue
+        early[cid] = {"formed": len(formed), "do_not_work": sum(not bt(r) for r in formed)}
+        for key in ("r1_aligned", "rms_m0_aligned"):
+            if len({r[key] for r in formed}) == 1:       # attention-only cells have no layer-0 MLP output
+                continue
+            early[cid][f"auc_of_{key}_for_not_working"] = {
+                label: auc([r[key] for r in rs], [not bt(r) for r in rs])
+                for label, rs in (("all", formed), ("h2", [r for r in formed if r["n_head"] == 2]),
+                                  ("h4", [r for r in formed if r["n_head"] == 4]))}
+    medians = {cid: {"B_T": sum(bt(r) for r in d.values()), "r1_aligned": float(np.median([r["r1_aligned"] for r in d.values()])),
+                     "rms_m0_aligned": float(np.median([r["rms_m0_aligned"] for r in d.values()])),
+                     "loss_of_working_runs": float(np.median([r["loss_rep"] for r in d.values() if bt(r)])) if any(map(bt, d.values())) else None,
+                     "loss_of_relays": float(np.median([r["loss_rep"] for r in d.values() if r["cat"] == "R"])) if any(
+                         r["cat"] == "R" for r in d.values()) else None} for cid, d in by.items()}
+    # how often the 12-run reading (8 / 4 / 4) calls a difference when the two arms have the same rate (independent arms)
+    false_calls = {}
+    for rate in (0.2, 0.35, 0.5):
+        pmf = [math.comb(12, i) * rate ** i * (1 - rate) ** (12 - i) for i in range(13)]
+        false_calls[f"{rate:g}"] = {"shift_or_flip": sum(pmf[i] * pmf[j] for i in range(13) for j in range(13) if tier(i, j, 12) != "unconfirmed"),
+                                    "flip": sum(pmf[i] * pmf[j] for i in range(13) for j in range(13) if tier(i, j, 12) == "flip")}
+    return {"design": {"cells": len(by), "runs": len(rows), "cells_with_other_seeds_or_head_counts": problems,
+                       "runs_whose_stored_reading_differs_from_the_rule": differ,
+                       "core_hours": round(sum(r["wall_s"] for r in rows) / 3600, 1),
+                       "longest_run_minutes": round(max(r["wall_s"] for r in rows) / 60, 1)},
+            "comparisons": comparisons, "comparisons_that_differ_from_the_stored_analysis": disagree, "cells": cells,
+            "against_the_post_hoc_cell_of_the_same_configuration": earlier,
+            "early_layer_0_measures": {"inside_mixed_cells": early, "cell_medians": medians},
+            "false_calls_of_the_12_run_reading_at_equal_rates": false_calls}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -370,6 +495,9 @@ def main(argv: list[str] | None = None) -> int:
                             "T_with_loss_at_least_0.3": sum(r["cat"] == "T" and r["loss_rep"] >= GOOD_LOSS for r in rs),
                             "seeds": [min(r["seed"] for r in rs), max(r["seed"] for r in rs)]} for cid, rs in cells.items()}
     out["post_hoc_cells"] = post
+    second = phase2_audit()
+    if second:
+        out["phase2"] = second
     args.out.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
 
     # ------------------------------------------------------------------------------------------ print
@@ -406,6 +534,25 @@ def main(argv: list[str] | None = None) -> int:
     for name, cells in post.items():
         for cid, v in cells.items():
             print(f"  {name} {cid:28s} {v['as_committed']} | works {v['works_like_textbook']} | T with high loss {v['T_with_loss_at_least_0.3']}")
+    if second:
+        d = second["design"]
+        print(f"second study: {d['cells']} cells, {d['runs']} runs, design problems {d['cells_with_other_seeds_or_head_counts']}, readings that "
+              f"differ from the rule {len(d['runs_whose_stored_reading_differs_from_the_rule'])}, comparisons that differ from the stored "
+              f"analysis {second['comparisons_that_differ_from_the_stored_analysis']}; {d['core_hours']} core hours")
+        for name, c in second["comparisons"].items():
+            print(f"  {name:8s} n={c['n']:2d}: {c['x']:2d} vs {c['y']:2d} {c['tier']:11s} p {c['mcnemar_p']:.3g} | on the grid "
+                  f"{c['tiers_on_the_threshold_grid']} | other tier at {c['grid_points_with_another_tier']}")
+        for cid, c in second["cells"].items():
+            print(f"  {cid:20s} B_T {c['B_T']} {c['categories']} | relay offset among B_T {c['B_T_with_a_relay_offset']} | by loss "
+                  f"{c['B_T_by_loss_threshold']} | by decoy {c['B_T_by_decoy_threshold']} | threshold-dependent {len(c['runs_whose_reading_depends_on_the_threshold'])}")
+        for cid, e in second["against_the_post_hoc_cell_of_the_same_configuration"].items():
+            print(f"  {cid:20s} post hoc {e['post_hoc']} -> fresh {e['fresh']} (p {e['exact_p_all']:.3g}; 2 heads p {e['exact_p_2_heads']:.3g}); "
+                  f"heads pooled {e['pooled_2_heads_against_4_heads']} p {e['exact_p_heads_pooled']:.3g}")
+        for cid, e in second["early_layer_0_measures"]["inside_mixed_cells"].items():
+            print(f"  early measures inside {cid:18s} ({e['do_not_work']} of {e['formed']} formed runs do not work): " + "; ".join(
+                f"{k[7:-16]} " + " ".join(f"{h} {'-' if v is None else format(v, '.2f')}" for h, v in a.items())
+                for k, a in e.items() if k.startswith("auc_")))
+        print("  12-run reading at equal rates:", second["false_calls_of_the_12_run_reading_at_equal_rates"])
     return 0
 
 
