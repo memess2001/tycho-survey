@@ -38,3 +38,26 @@ We did **not** run Seeds 137 & 2026 on the confounded v1.0 suite. Updated `scrip
 - **Arm C (`post_l0_gamma`):** ONLY Layer-0 gains (`attn_norm, mlp_norm`) = `0.02`; `L1..L11` stay `1.0` — separates L0 embedding matching from global LayerScale and logs `dA1` to check bottleneck migration to Layer 1.
 - **Arm D (`post_olmo2_wd02`):** `gamma_wd = 0.2` — tests `2×` faster WD clock so default `post_olmo2` traverses full evacuation inside `1B` tokens.
 - Paired with unified `1,024`-seq `post_olmo2` and `post_matched_gamma` on Seed 42 before estimating between-seed `σ` and sizing multi-seed `N` on the single primary metric `Δ_bpb(s) = val_bpb(candidate, s) - val_bpb(post_olmo2, s)`.
+
+---
+
+## 4. Follow-Up Completed: `D1-abs-24k` Extended to 48,000 Steps (`s82`, Zero GPU Cost)
+
+Per `notes/relay_confirm_phase2_check_2026-11-30.md` §7, ran `scripts/analysis_v2/extend_d1_abs_48k.py` on all `10` non-passing `D1-abs-24k` runs (`h2`: `1048, 1049, 1052, 1054, 1055, 1057`; `h4`: `1062, 1066, 1067, 1069`) using exact frozen `train_p2` + `classify_p2_npz` (`87.1` min wall on `s82`; bit-exact verification at step `24,000` passed with `max_24k_diff = 0.00e+00` across all `10/10` runs; full data in `docs/results/v2_analysis/phase2_d1_48k_extension.json`):
+
+| Run | 24k `cat` (`loss / dec / d`) | 48k `cat` (`loss / dec / d`) | `B_T` @48k | Reading |
+|---|---|---|---|---|
+| `h2 s1048` | `R` (`0.508 / 0.864 / 11`) | `R` (`0.366 / 0.880 / 11`) | `False` | Still `R` (slow loss creep) |
+| `h2 s1049` | `R` (`0.826 / 0.576 / 11`) | `R` (`0.435 / 0.758 / 11`) | `False` | Still `R` (slow loss creep) |
+| `h2 s1052` | `R` (`0.918 / 0.597 / 11`) | `R` (`0.495 / 0.710 / 11`) | `False` | Still `R` (slow loss creep) |
+| `h2 s1054` | `R` (`0.701 / 0.852 / 11`) | `R` (`0.548 / 0.872 / 11`) | `False` | Still `R` |
+| `h2 s1055` | `R` (`0.578 / 0.843 / 11`) | `R` (`0.519 / 0.864 / 11`) | `False` | Still `R` |
+| `h2 s1057` | `R` (`0.863 / 0.576 / 11`) | `M` (`0.413 / 0.761 / 0`) | `False` | Left `R` to `M`, still non-passing |
+| `h4 s1062` | `R` (`0.510 / 0.875 / 10`) | `R` (`0.415 / 0.892 / 10`) | `False` | Still `R` |
+| `h4 s1066` | `M` (`0.295 / 0.864 / 0`) | **`T_beh`** (`0.204 / 0.936 / 0`) | **`True`** | Slow formation completed |
+| `h4 s1067` | `S` (`0.479 / 0.960 / 0`) | **`T_beh`** (`0.219 / 0.964 / 0`) | **`True`** | Slow formation completed (`first<0.3 = 37,250`) |
+| `h4 s1069` | `S` (`0.318 / 0.957 / 0`) | **`T_beh`** (`0.206 / 0.977 / 0`) | **`True`** | Slow formation completed (`first<0.3 = 25,000`) |
+
+**Clean split between "slow" and "trapped":**
+- **3/3 non-relay (`S / M`) runs** at 24k (`h4: s1066, s1067, s1069`) were genuinely slow-forming and all reached `T_beh` by 48k (`loss = 0.204–0.219`, `dec = 0.936–0.977`), bringing `D1-abs` 4-head to **`11/12`** and total `D1-abs` @48k to **`17/24`**.
+- **0/7 relay (`R`) runs** at 24k (`6/6` in `h2` + `s1062` in `h4`) passed `B_T` even after doubling to `48,000` steps (`6/7` retained the exact `d=10/11` relay head, though losses continued drifting slowly from `0.51–0.92` down to `0.366–0.548`). Thus `h2` stayed at **`6/12`** while `h4` rose to **`11/12`**.
