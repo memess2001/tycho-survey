@@ -71,6 +71,12 @@
 > (branch `relay-confirm`: `docs/results/relay_confirmation_preregistration.md`, 2,088 runs, then 600 post hoc
 > runs; hand-over note `notes/relay_confirm_results_and_audit_2026-11-25.md`). Claude's independent audit of the
 > code, the results and the post hoc experiments is a separate note, `notes/relay_confirm_audit_2026-11-25.md`.
+>
+> 26–30 November: a second pre-registered study (16 cells, 384 runs on fresh seeds) confirmed the post hoc results;
+> the researcher then triaged the older anomalies and opened `v3` (public checkpoints of modern models, then a
+> five-arm training experiment). The verbatim record is `notes/conversation_2026-11-25_26_phase2_triage_v3.md`.
+> Claude's check of the second study is `notes/relay_confirm_phase2_check_2026-11-30.md`; a first look at the
+> `v3` results is `notes/v3_first_look_2026-11-30.md`.
 
 ---
 
@@ -504,6 +510,12 @@ tiled 布局（词表 64，64 个 token，片段长 4 到 16）下，不做内�
   `docs/results/v2_analysis/relay_confirm_results.json` 和 `relay_confirm_summary.md`，交接单
   `notes/relay_confirm_results_and_audit_2026-11-25.md`。独立审计：`notes/relay_confirm_audit_2026-11-25.md`，
   脚本 `scripts/analysis_v2/relay_confirm_audit.py` 和 `relay_confirm_audit_reruns.py`（各有同名 JSON）。
+- 第二轮确认（11 月 26 日）：预注册 `docs/results/relay_confirmation_phase2_preregistration.md`，结果
+  `docs/results/v2_analysis/relay_confirm_phase2_*`。独立核对：`notes/relay_confirm_phase2_check_2026-11-30.md`
+  （复算在上面两个审计脚本里新增的 Phase 2 部分）。
+- v3（11 月 26 日起）：`docs/NEW_ROADMAP.md`，`docs/v3_stage1_spec.md`，`docs/v3_stage2_spec.md`，结果在
+  `docs/results/v3_stage1*` 和 `docs/results/v3_stage2*`。首轮核对：`notes/v3_first_look_2026-11-30.md`，
+  脚本 `scripts/v3/v3_first_look_audit.py`（输出 `docs/results/v3_first_look_audit.json`）。
 - Part B：`docs/results/v2b_preregistration.md`（形成过程研究），`docs/results/v2_analysis/v2b_prereg_review.md`；
   结果在 `docs/results/v2b_results.md`（11 月 20 日，已独立核验）。同日的讨论草稿：
   `notes/reframing_draft_2026-11-20.md`。
