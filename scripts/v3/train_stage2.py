@@ -134,6 +134,10 @@ class ModernBlock(nn.Module):
         if cfg.arm == "post_matched_gamma":
             g_init = cfg.emb_std
             learnable = True
+        elif cfg.arm == "post_l0_gamma":
+            # Arm C (Stage 2 v2.0): ONLY Layer 0 gains set to emb_std; L1..L-1 stay 1.0
+            g_init = cfg.emb_std if layer_idx == 0 else 1.0
+            learnable = True
         elif cfg.arm == "post_frozen_gamma":
             g_init = 1.0
             learnable = False
@@ -142,7 +146,7 @@ class ModernBlock(nn.Module):
             g_init = cfg.emb_std + frac * (0.12 - cfg.emb_std)
             learnable = True
         else:
-            # pre_ln, post_olmo2, post_matched_emb
+            # pre_ln, post_olmo2, post_olmo2_nowd, post_olmo2_wd02, post_matched_emb, post_scale_emb
             g_init = 1.0
             learnable = True
 
@@ -191,7 +195,8 @@ class Stage2Transformer(nn.Module):
     def __init__(self, cfg: Stage2Config):
         super().__init__()
         self.cfg = cfg
-        self.embed_scale = 1.0
+        # Arm B (post_scale_emb): emb_std=0.02 with constant multiplier 1/emb_std=50 preserves exact AdamW relative LR!
+        self.embed_scale = (1.0 / cfg.emb_std) if cfg.arm == "post_scale_emb" else 1.0
         self.embed_tokens = nn.Embedding(cfg.vocab_size, cfg.d_model)
         self.layers = nn.ModuleList([ModernBlock(cfg, l) for l in range(cfg.n_layers)])
         self.final_norm = RMSNorm(cfg.d_model, eps=cfg.eps, init_val=1.0, learnable=True)
@@ -244,98 +249,132 @@ def evaluate_diagnostics(
 ) -> dict:
     was_training = model.training
     model.eval()
+    bs_chunk = 8 if device.type == "cuda" else 4
 
-    # 1. Full validation CE / bpb (fp32 for precision)
-    val_ids = val_batch.to(device)
-    val_nats_list = []
-    bs_chunk = min(4, val_ids.size(0))
-    for i in range(0, val_ids.size(0), bs_chunk):
-        chunk = val_ids[i : i + bs_chunk]
+    # 1. Full validation CE / bpb (exact weighted average across chunks, fp32)
+    val_ce_sum = 0.0
+    val_n_seqs = val_batch.size(0)
+    for i in range(0, val_n_seqs, bs_chunk):
+        chunk = val_batch[i : i + bs_chunk].to(device)
         lg = model(chunk)
-        val_nats_list.append(interior_ce_nats(lg, chunk))
-    val_nats = float(np.mean(val_nats_list))
+        val_ce_sum += interior_ce_nats(lg, chunk) * chunk.size(0)
+    val_nats = val_ce_sum / max(1, val_n_seqs)
     val_bpb = val_nats / (math.log(2.0) * bytes_per_token)
 
-    # 2. Clean forward on diagnostic batch with full residual recording
-    d_ids = diag_batch.to(device)
-    rec: Dict[str, list] = {"h_in": [], "da": [], "dm": [], "h_out": []}
-    logits_clean = model(d_ids, record=rec)
-    clean_nats = interior_ce_nats(logits_clean, d_ids)
-
+    # 2. Chunked clean forward on diag_batch (supports 64+ seqs cleanly without VRAM spike!)
     L = model.cfg.n_layers
+    d_model = model.cfg.d_model
+    diag_n = diag_batch.size(0)
+    seq_len = diag_batch.size(1)
+    n_int_per_seq = seq_len - 1
+
     raw_emb_rms = float(torch.sqrt(model.embed_tokens.weight.detach().float().pow(2).mean()).item())
     eff_emb_rms = raw_emb_rms * float(model.embed_scale)
 
     gamma_attn, gamma_mlp = [], []
-    w_a, w_m, cos_a, cos_m, cos_am = [], [], [], [], []
-    rel_errs = []
-    mean_deltas: Dict[Tuple[int, str], torch.Tensor] = {}
-
-    def _lens_nats(h: torch.Tensor) -> float:
-        lg = model.lm_head(model.final_norm(h[:, 1:-1, :])).float()
-        return float(F.cross_entropy(lg.reshape(-1, lg.size(-1)), d_ids[:, 2:].reshape(-1)).item())
-
-    lens_nats = [_lens_nats(rec["h_in"][0])]
-    out_int_max, out_pos0_max = 0.0, 0.0
-
     for l in range(L):
         ga = model.layers[l].attn_norm.weight.detach().float()
         gm = model.layers[l].mlp_norm.weight.detach().float()
         gamma_attn.append(round(float(torch.sqrt(ga.pow(2).mean()).item()), 5))
         gamma_mlp.append(round(float(torch.sqrt(gm.pow(2).mean()).item()), 5))
 
-        hi = rec["h_in"][l].float()
-        dai = rec["da"][l].float()
-        dmi = rec["dm"][l].float()
-        ho = rec["h_out"][l].float()
+    clean_ce_sum = 0.0
+    lens_ce_sums = np.zeros(L + 1, dtype=np.float64)
+    sum_da = [torch.zeros(d_model, dtype=torch.float64, device=device) for _ in range(L)]
+    sum_dm = [torch.zeros(d_model, dtype=torch.float64, device=device) for _ in range(L)]
+    sq_da = np.zeros(L, dtype=np.float64)
+    sq_dm = np.zeros(L, dtype=np.float64)
+    cos_a_sum = np.zeros(L, dtype=np.float64)
+    cos_m_sum = np.zeros(L, dtype=np.float64)
+    cos_am_sum = np.zeros(L, dtype=np.float64)
+    rel_errs = np.zeros(L, dtype=np.float64)
+    out_int_max, out_pos0_max = 0.0, 0.0
 
-        # IC-v3.2 cancellation-safe residual identity check
-        ae = float((ho - (hi + dai + dmi)).abs().max().item())
-        sc = max(
-            float(hi.abs().max().item()),
-            float(dai.abs().max().item()),
-            float(dmi.abs().max().item()),
-            float(ho.abs().max().item()),
-        ) + 1e-8
-        rel_errs.append(ae / sc)
+    def _lens_chunk(h: torch.Tensor, ids: torch.Tensor) -> float:
+        lg = model.lm_head(model.final_norm(h[:, 1:-1, :])).float()
+        return float(F.cross_entropy(lg.reshape(-1, lg.size(-1)), ids[:, 2:].reshape(-1)).item())
 
-        mean_deltas[(l, "attn")] = dai[:, 1:, :].mean(dim=(0, 1))
-        mean_deltas[(l, "mlp")] = dmi[:, 1:, :].mean(dim=(0, 1))
+    for i in range(0, diag_n, bs_chunk):
+        chunk = diag_batch[i : i + bs_chunk].to(device)
+        cb = chunk.size(0)
+        rec: Dict[str, list] = {"h_in": [], "da": [], "dm": [], "h_out": []}
+        lg_c = model(chunk, record=rec)
+        clean_ce_sum += interior_ce_nats(lg_c, chunk) * cb
+        lens_ce_sums[0] += _lens_chunk(rec["h_in"][0], chunk) * cb
 
-        da_int = dai[:, 1:, :]
-        dm_int = dmi[:, 1:, :]
-        hi_int = hi[:, 1:, :]
-        hm_int = (hi + dai)[:, 1:, :]
+        for l in range(L):
+            hi = rec["h_in"][l].float()
+            dai = rec["da"][l].float()
+            dmi = rec["dm"][l].float()
+            ho = rec["h_out"][l].float()
 
-        w_a.append(round(float(torch.sqrt(da_int.pow(2).mean()).item()), 5))
-        w_m.append(round(float(torch.sqrt(dm_int.pow(2).mean()).item()), 5))
-        na, nm = da_int.norm(dim=-1), dm_int.norm(dim=-1)
-        nha, nhm = hi_int.norm(dim=-1), hm_int.norm(dim=-1)
-        cos_a.append(round(float(((da_int * hi_int).sum(-1) / (na * nha + 1e-8)).mean().item()), 4))
-        cos_m.append(round(float(((dm_int * hm_int).sum(-1) / (nm * nhm + 1e-8)).mean().item()), 4))
-        cos_am.append(round(float(((da_int * dm_int).sum(-1) / (na * nm + 1e-8)).mean().item()), 4))
+            ae = float((ho - (hi + dai + dmi)).abs().max().item())
+            sc = max(
+                float(hi.abs().max().item()),
+                float(dai.abs().max().item()),
+                float(dmi.abs().max().item()),
+                float(ho.abs().max().item()),
+            ) + 1e-8
+            rel_errs[l] = max(rel_errs[l], ae / sc)
 
-        if l < L - 1:
-            oi = ho[:, 1:, :].abs()
-            o0 = ho[:, 0, :].abs()
-            out_int_max = max(out_int_max, float(oi.max().item() / (oi.median().item() + 1e-8)))
-            out_pos0_max = max(out_pos0_max, float(o0.max().item() / (o0.median().item() + 1e-8)))
-        lens_nats.append(_lens_nats(ho))
+            da_int = dai[:, 1:, :]
+            dm_int = dmi[:, 1:, :]
+            hi_int = hi[:, 1:, :]
+            hm_int = (hi + dai)[:, 1:, :]
 
-    lens_arr = np.array(lens_nats)
+            sum_da[l] += da_int.double().sum(dim=(0, 1))
+            sum_dm[l] += dm_int.double().sum(dim=(0, 1))
+            sq_da[l] += float(da_int.pow(2).mean().item()) * cb
+            sq_dm[l] += float(dm_int.pow(2).mean().item()) * cb
+
+            na, nm = da_int.norm(dim=-1), dm_int.norm(dim=-1)
+            nha, nhm = hi_int.norm(dim=-1), hm_int.norm(dim=-1)
+            cos_a_sum[l] += float(((da_int * hi_int).sum(-1) / (na * nha + 1e-8)).mean().item()) * cb
+            cos_m_sum[l] += float(((dm_int * hm_int).sum(-1) / (nm * nhm + 1e-8)).mean().item()) * cb
+            cos_am_sum[l] += float(((da_int * dm_int).sum(-1) / (na * nm + 1e-8)).mean().item()) * cb
+
+            if l < L - 1:
+                oi = ho[:, 1:, :].abs()
+                o0 = ho[:, 0, :].abs()
+                out_int_max = max(out_int_max, float(oi.max().item() / (oi.median().item() + 1e-8)))
+                out_pos0_max = max(out_pos0_max, float(o0.max().item() / (o0.median().item() + 1e-8)))
+            lens_ce_sums[l + 1] += _lens_chunk(ho, chunk) * cb
+
+    clean_nats = clean_ce_sum / max(1, diag_n)
+    lens_arr = lens_ce_sums / max(1, diag_n)
     gains = np.maximum(0.0, lens_arr[:-1] - lens_arr[1:])
     pred_depth = float(np.sum(gains * (np.arange(1, L + 1) / L)) / max(float(gains.sum()), 1e-8))
+
+    total_int_toks = float(diag_n * n_int_per_seq)
+    mean_deltas: Dict[Tuple[int, str], torch.Tensor] = {}
+    w_a, w_m, cos_a, cos_m, cos_am = [], [], [], [], []
+    for l in range(L):
+        mean_deltas[(l, "attn")] = (sum_da[l] / total_int_toks).float()
+        mean_deltas[(l, "mlp")] = (sum_dm[l] / total_int_toks).float()
+        w_a.append(round(float(math.sqrt(sq_da[l] / max(1, diag_n))), 5))
+        w_m.append(round(float(math.sqrt(sq_dm[l] / max(1, diag_n))), 5))
+        cos_a.append(round(float(cos_a_sum[l] / max(1, diag_n)), 4))
+        cos_m.append(round(float(cos_m_sum[l] / max(1, diag_n)), 4))
+        cos_am.append(round(float(cos_am_sum[l] / max(1, diag_n)), 4))
+
+    def _eval_ablation(ablate_map: Dict[Tuple[int, str], torch.Tensor]) -> float:
+        ce_sum = 0.0
+        for i in range(0, diag_n, bs_chunk):
+            chunk = diag_batch[i : i + bs_chunk].to(device)
+            lg = model(chunk, ablate=ablate_map)
+            ce_sum += interior_ce_nats(lg, chunk) * chunk.size(0)
+        return (ce_sum / max(1, diag_n)) - clean_nats
 
     # 3. Full single-block mean ablation (dA[l], dM[l]) + Layer-0 Hydra bridge (dA0M0)
     dA, dM = [], []
     for l in range(L):
-        lg_a = model(d_ids, ablate={(l, "attn"): mean_deltas[(l, "attn")]})
-        lg_m = model(d_ids, ablate={(l, "mlp"): mean_deltas[(l, "mlp")]})
-        dA.append(round(interior_ce_nats(lg_a, d_ids) - clean_nats, 4))
-        dM.append(round(interior_ce_nats(lg_m, d_ids) - clean_nats, 4))
+        dA.append(round(_eval_ablation({(l, "attn"): mean_deltas[(l, "attn")]}), 4))
+        dM.append(round(_eval_ablation({(l, "mlp"): mean_deltas[(l, "mlp")]}), 4))
 
-    lg_a0m0 = model(d_ids, ablate={(0, "attn"): mean_deltas[(0, "attn")], (0, "mlp"): mean_deltas[(0, "mlp")]})
-    dA0M0 = round(interior_ce_nats(lg_a0m0, d_ids) - clean_nats, 4)
+    dA0M0 = round(
+        _eval_ablation({(0, "attn"): mean_deltas[(0, "attn")], (0, "mlp"): mean_deltas[(0, "mlp")]}),
+        4,
+    )
     E_same_L0 = round(dA0M0 - dA[0] - dM[0], 4)
 
     # Normalized causal depth across layers
@@ -345,16 +384,12 @@ def evaluate_diagnostics(
     # Adjacent-attention Hydra spot check across layers 0..L-2
     adj_E = []
     for l in range(L - 1):
-        lg_j = model(
-            d_ids,
-            ablate={(l, "attn"): mean_deltas[(l, "attn")], (l + 1, "attn"): mean_deltas[(l + 1, "attn")]},
-        )
-        dj = interior_ce_nats(lg_j, d_ids) - clean_nats
+        dj = _eval_ablation({(l, "attn"): mean_deltas[(l, "attn")], (l + 1, "attn"): mean_deltas[(l + 1, "attn")]})
         adj_E.append(round(dj - dA[l] - dA[l + 1], 4))
 
     R0 = gamma_attn[0] / max(eff_emb_rms, 1e-8)
     wR0 = w_a[0] / max(eff_emb_rms, 1e-8)
-    ic_max = float(max(rel_errs))
+    ic_max = float(np.max(rel_errs))
 
     if was_training:
         model.train()
@@ -388,6 +423,8 @@ def evaluate_diagnostics(
         "dM": dM,
         "dA0": dA[0],
         "dM0": dM[0],
+        "dA1": dA[1] if L > 1 else 0.0,
+        "dM1": dM[1] if L > 1 else 0.0,
         "dA0M0": dA0M0,
         "E_same_L0": E_same_L0,
         "adj_attn_E": adj_E,
@@ -513,26 +550,28 @@ def build_optimizer(
     *,
     peak_lr: float,
     weight_decay: float,
-    wd_gamma: bool = True,
+    gamma_wd: float,
 ) -> torch.optim.AdamW:
-    decay_params, nodecay_params = [], []
+    mat_decay_params, gamma_decay_params, nodecay_params = [], [], []
     for name, p in model.named_parameters():
         if not p.requires_grad:
             continue
         if name.startswith("embed_tokens"):
             nodecay_params.append(p)
         elif p.ndim >= 2:
-            decay_params.append(p)
+            mat_decay_params.append(p)
         else:
-            # RMSNorm gamma parameters: OLMo-2 applies standard WD=0.1 unless --no-wd-gamma
-            if wd_gamma:
-                decay_params.append(p)
+            # 1D RMSNorm gain parameters (gamma): configurable separate weight decay
+            if gamma_wd > 0.0:
+                gamma_decay_params.append(p)
             else:
                 nodecay_params.append(p)
     groups = [
-        {"params": decay_params, "weight_decay": weight_decay},
+        {"params": mat_decay_params, "weight_decay": weight_decay},
+        {"params": gamma_decay_params, "weight_decay": gamma_wd},
         {"params": nodecay_params, "weight_decay": 0.0},
     ]
+    groups = [g for g in groups if len(g["params"]) > 0]
     return torch.optim.AdamW(groups, lr=peak_lr, betas=(0.9, 0.95), eps=1e-8)
 
 
@@ -555,7 +594,18 @@ def main() -> int:
     ap.add_argument(
         "--arm",
         required=True,
-        choices=["pre_ln", "post_olmo2", "post_matched_gamma", "post_matched_emb", "post_frozen_gamma", "post_depth_graded"],
+        choices=[
+            "pre_ln",
+            "post_olmo2",
+            "post_olmo2_nowd",
+            "post_olmo2_wd02",
+            "post_matched_gamma",
+            "post_l0_gamma",
+            "post_scale_emb",
+            "post_matched_emb",
+            "post_frozen_gamma",
+            "post_depth_graded",
+        ],
     )
     ap.add_argument("--preset", default="stage2_70m", choices=["stage2_70m", "tiny_smoke"])
     ap.add_argument("--dataset", default="fineweb-edu", choices=["fineweb-edu", "bin", "synthetic"])
@@ -564,7 +614,10 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--peak-lr", type=float, default=2e-3)
     ap.add_argument("--weight-decay", type=float, default=0.1)
+    ap.add_argument("--gamma-wd", type=float, default=None, help="Explicit WD on RMSNorm gamma (overrides default)")
     ap.add_argument("--no-wd-gamma", action="store_true")
+    ap.add_argument("--val-seqs", type=int, default=None)
+    ap.add_argument("--diag-seqs", type=int, default=None)
     ap.add_argument("--total-steps", type=int, default=None)
     ap.add_argument("--warmup-steps", type=int, default=None)
     ap.add_argument("--micro-batch", type=int, default=None)
@@ -588,7 +641,7 @@ def main() -> int:
         total_steps = args.total_steps or 15260
         warmup_steps = args.warmup_steps or 400
         # Auto-select micro_batch by VRAM (all keep exact 65,536 tokens/step):
-        # >=40GB (PRO 6000 96GB / A100 80GB / H100): 64x2 (or 128x1 on >=70GB); <40GB (L4 22.5GB): 32x4 (~10.5GB peak)
+        # >=70GB (PRO 6000 96GB / A100 80GB / H100): 128x1; >=38GB: 64x2; <38GB (L4 22.5GB): 32x4
         vram_gb = (torch.cuda.get_device_properties(device).total_memory / (1024**3)) if device.type == "cuda" else 0.0
         if vram_gb >= 70.0:
             default_mb, default_ga = 128, 1
@@ -598,14 +651,25 @@ def main() -> int:
             default_mb, default_ga = 32, 4
         micro_bs = args.micro_batch or default_mb
         grad_accum = args.grad_accum or default_ga  # all equal 65,536 tokens/step
-        val_seqs, diag_seqs = 64, 8
+        val_seqs = args.val_seqs or 1024
+        diag_seqs = args.diag_seqs or 64
     else:
         cfg = Stage2Config(arm=args.arm, vocab_size=512, n_layers=4, d_model=128, n_heads=4, d_ff=352, seq_len=64)
         total_steps = args.total_steps or 20
         warmup_steps = args.warmup_steps or 4
         micro_bs = args.micro_batch or 8
         grad_accum = args.grad_accum or 2
-        val_seqs, diag_seqs = 16, 4
+        val_seqs = args.val_seqs or 16
+        diag_seqs = args.diag_seqs or 4
+
+    if args.gamma_wd is not None:
+        gamma_wd = float(args.gamma_wd)
+    elif args.no_wd_gamma or args.arm == "post_olmo2_nowd":
+        gamma_wd = 0.0
+    elif args.arm == "post_olmo2_wd02":
+        gamma_wd = 0.2
+    else:
+        gamma_wd = float(args.weight_decay)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     if args.sync_dir is not None:
@@ -667,7 +731,7 @@ def main() -> int:
     model = Stage2Transformer(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
     n_trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    opt = build_optimizer(model, peak_lr=args.peak_lr, weight_decay=args.weight_decay, wd_gamma=not args.no_wd_gamma)
+    opt = build_optimizer(model, peak_lr=args.peak_lr, weight_decay=args.weight_decay, gamma_wd=gamma_wd)
 
     start_step = 0
     prior_wall_s = 0.0
@@ -702,7 +766,10 @@ def main() -> int:
         "seed": args.seed,
         "peak_lr": args.peak_lr,
         "weight_decay": args.weight_decay,
-        "wd_gamma": not args.no_wd_gamma,
+        "gamma_wd": gamma_wd,
+        "embed_scale": model.embed_scale,
+        "val_seqs": val_seqs,
+        "diag_seqs": diag_seqs,
         "total_steps": total_steps,
         "warmup_steps": warmup_steps,
         "micro_batch": micro_bs,
@@ -761,7 +828,7 @@ def main() -> int:
         print(
             f"[{cfg.arm:18s} s={args.seed}] step={step:5d} tok={row['tokens']/1e6:6.1f}M "
             f"| val_bpb={diag['val_bpb']:.4f} R0={diag['R_0']:6.2f} emb={diag['eff_embed_rms']:.4f} gA0={diag['gamma_attn'][0]:.4f} "
-            f"| minCosA={diag['min_cosA_stream']:+.3f} dA0={diag['dA0']:5.2f} dM0={diag['dM0']:4.2f} E_sL0={diag['E_same_L0']:+5.2f} "
+            f"| minCosA={diag['min_cosA_stream']:+.3f} dA0={diag['dA0']:5.2f} dA1={diag['dA1']:4.2f} dM0={diag['dM0']:4.2f} E_sL0={diag['E_same_L0']:+5.2f} "
             f"causD={diag['causal_depth']:.3f} ic={diag['ic_v3_2_max_rel_err']:.1e}",
             flush=True,
         )

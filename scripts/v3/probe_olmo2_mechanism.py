@@ -189,6 +189,8 @@ def probe_one_checkpoint(
         rec = {
             "model_id": model_id,
             "revision": revision,
+            "n_seqs": n_seqs,
+            "seq_len": seq_len,
             "n_layers": L,
             "d_model": ad.d_model,
             "wall_s": round(wall, 1),
