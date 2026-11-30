@@ -1,20 +1,26 @@
-"""Tycho Survey v3 Stage 2 — Pre-Registered 5-Arm Causal Surgery Trainer & Online Probe.
+"""Tycho Survey v3 Stage 2 — Pre-Registered Causal Surgery Trainer & Online Probe (v2.1).
 
 Implements a modern OLMo-2 / Llama-style decoder-only Transformer:
   - RoPE (theta=10,000), SwiGLU MLP, QK-Norm (RMSNorm on Q & K), untied lm_head, no biases.
   - Configurable normalization & initialization arms (docs/v3_stage2_spec.md):
-      1. pre_ln             : Standard Pre-RMSNorm baseline (emb_std=0.02, gamma=1.0)
-      2. post_olmo2         : Default OLMo-2 Post-RMSNorm (emb_std=0.02, gamma=1.0 -> R_0(0)=50)
-      3. post_matched_gamma : Matched-Skip Post-RMSNorm (emb_std=0.02, gamma=0.02 -> R_0(0)=1)
-      4. post_matched_emb   : Gemma-style scaled embedding control (embed_scale=50, gamma=1.0 -> R_0(0)=1)
-      5. post_frozen_gamma  : Peri-LN frozen-gamma lock-in control (emb_std=0.02, gamma=1.0 frozen -> R_0(0)=50)
-      6. post_depth_graded  : Optional self-organized depth-graded gamma_l(0) in [0.02, 0.12]
+      v1.0 pilot arms:
+        - pre_ln             : Standard Pre-RMSNorm baseline (emb_std=0.02, all gamma=1.0)
+        - post_olmo2         : Default OLMo-2 Post-RMSNorm (emb_std=0.02, all gamma=1.0 -> R_0(0)=50)
+        - post_matched_gamma : All 24 block gains initialized to 0.02 (LayerScale-like -> R_0(0)=1)
+        - post_matched_emb   : v1.0 legacy control (emb_std=1.0, embed_scale=1.0, all gamma=1.0 -> 50x slower emb rel-LR)
+        - post_frozen_gamma  : Peri-LN frozen-gamma control (emb_std=0.02, block gamma=1.0 frozen -> R_0(0)=50)
+        - post_depth_graded  : Optional depth-graded block gamma_l(0) in [0.02, 0.12]
+      v2.0 de-confounding arms:
+        - post_olmo2_nowd    : Arm A — default post_olmo2 with gamma_wd=0.0 ONLY on attn_norm & mlp_norm (q/k/final_norm keep 0.1)
+        - post_scale_emb     : Arm B — emb_std=0.02, all gamma=1.0, embed_scale=50.0 (preserves exact AdamW rel-LR -> R_0(0)=1)
+        - post_l0_gamma      : Arm C — ONLY Layer-0 attn_norm & mlp_norm set to 0.02; L1..L-1 keep 1.0
+        - post_olmo2_wd02    : Arm D — default post_olmo2 with gamma_wd=0.2 ONLY on attn_norm & mlp_norm (q/k/final_norm keep 0.1)
 
-Built-in online FP32 diagnostics at log-spaced checkpoints:
+Built-in chunked online FP32 diagnostics at log-spaced checkpoints (default 1024 val seqs, 64 diag seqs):
   - val_bpb, R_0 = gamma_A0 / eff_embed_rms, wR_0 = wRMS_A0 / eff_embed_rms
-  - gamma_attn[l], gamma_mlp[l], wRMS_attn[l], wRMS_mlp[l]
-  - cosA_stream[l], cosM_stream[l], min_cosA_stream, max_outlier_int, max_outlier_pos0
-  - Logit Lens pred_depth, full single-block mean ablation dA[l], dM[l], causD
+  - gamma_attn[l], gamma_mlp[l], gamma_q_norm[l], gamma_k_norm[l], gamma_final_norm
+  - wRMS_attn[l], wRMS_mlp[l], cosA_stream[l], cosM_stream[l], min_cosA_stream, max_outlier_int, max_outlier_pos0
+  - Logit Lens pred_depth, full single-block mean ablation dA[l], dM[l], causD, dA1, dM1
   - Layer-0 Hydra bridge E_same_L0 = dA0M0 - dA0 - dM0
   - IC-v3.2 cancellation-safe residual identity verification (< 1e-5)
 """
@@ -271,12 +277,18 @@ def evaluate_diagnostics(
     raw_emb_rms = float(torch.sqrt(model.embed_tokens.weight.detach().float().pow(2).mean()).item())
     eff_emb_rms = raw_emb_rms * float(model.embed_scale)
 
-    gamma_attn, gamma_mlp = [], []
+    gamma_attn, gamma_mlp, gamma_q_norm, gamma_k_norm = [], [], [], []
     for l in range(L):
         ga = model.layers[l].attn_norm.weight.detach().float()
         gm = model.layers[l].mlp_norm.weight.detach().float()
+        gq = model.layers[l].attn.q_norm.weight.detach().float()
+        gk = model.layers[l].attn.k_norm.weight.detach().float()
         gamma_attn.append(round(float(torch.sqrt(ga.pow(2).mean()).item()), 5))
         gamma_mlp.append(round(float(torch.sqrt(gm.pow(2).mean()).item()), 5))
+        gamma_q_norm.append(round(float(torch.sqrt(gq.pow(2).mean()).item()), 5))
+        gamma_k_norm.append(round(float(torch.sqrt(gk.pow(2).mean()).item()), 5))
+    gf = model.final_norm.weight.detach().float()
+    gamma_final_norm = round(float(torch.sqrt(gf.pow(2).mean()).item()), 5)
 
     clean_ce_sum = 0.0
     lens_ce_sums = np.zeros(L + 1, dtype=np.float64)
@@ -408,6 +420,9 @@ def evaluate_diagnostics(
         "wR_0": round(wR0, 4),
         "gamma_attn": gamma_attn,
         "gamma_mlp": gamma_mlp,
+        "gamma_q_norm": gamma_q_norm,
+        "gamma_k_norm": gamma_k_norm,
+        "gamma_final_norm": gamma_final_norm,
         "wRMS_attn": w_a,
         "wRMS_mlp": w_m,
         "cosA_stream": cos_a,
@@ -552,23 +567,24 @@ def build_optimizer(
     weight_decay: float,
     gamma_wd: float,
 ) -> torch.optim.AdamW:
-    mat_decay_params, gamma_decay_params, nodecay_params = [], [], []
+    base_decay_params, block_gamma_params, nodecay_params = [], [], []
     for name, p in model.named_parameters():
         if not p.requires_grad:
             continue
         if name.startswith("embed_tokens"):
             nodecay_params.append(p)
-        elif p.ndim >= 2:
-            mat_decay_params.append(p)
-        else:
-            # 1D RMSNorm gain parameters (gamma): configurable separate weight decay
+        elif ("attn_norm" in name) or ("mlp_norm" in name):
+            # ONLY residual-branch block gains (attn_norm, mlp_norm) use gamma_wd;
+            # q_norm, k_norm, and final_norm stay at standard weight_decay (0.1)!
             if gamma_wd > 0.0:
-                gamma_decay_params.append(p)
+                block_gamma_params.append(p)
             else:
                 nodecay_params.append(p)
+        else:
+            base_decay_params.append(p)
     groups = [
-        {"params": mat_decay_params, "weight_decay": weight_decay},
-        {"params": gamma_decay_params, "weight_decay": gamma_wd},
+        {"params": base_decay_params, "weight_decay": weight_decay},
+        {"params": block_gamma_params, "weight_decay": gamma_wd},
         {"params": nodecay_params, "weight_decay": 0.0},
     ]
     groups = [g for g in groups if len(g["params"]) > 0]
