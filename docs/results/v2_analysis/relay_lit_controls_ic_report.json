@@ -1,0 +1,14 @@
+{
+  "ic_lc1_base_max_weight_diff": 0.0,
+  "ic_lc2_yang_logit_diff": 5.856156349182129e-06,
+  "ic_lc2_yang_weight_diff": 6.295740604400635e-07,
+  "ic_lc3_step0_fwd_diff": 0.0,
+  "ic_lc4_l1_fold_diff": 0.0,
+  "ic_lc4_l1_reload_diff": 0.0,
+  "counts": {
+    "n_2d_weights": 11,
+    "n_l0_out_tensors": 4,
+    "n_l0_all_tensors": 8
+  },
+  "pass": true
+}

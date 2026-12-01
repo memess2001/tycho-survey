@@ -333,16 +333,124 @@ def run_one(args: tuple[dict[str, Any], str, bool]) -> str:
     return f"done {job['name']} ({wall_s:.1f}s, loss={stats[at[-1]]['loss_rep']:.3f}, max_src={stats[at[-1]]['max_src_upper_head']:.3f})"
 
 
-def analyze(work_dir: Path, out_json: Path, out_md: Path) -> dict[str, Any]:
-    eval_cache: dict[tuple[int, int], Any] = {}
-    records: list[dict[str, Any]] = []
+def _classify_lc_worker(p_str: str) -> dict[str, Any]:
+    import math
+    import torch
+    from tycho.tasks.induction import Induction
+
+    npz_path = Path(p_str)
+    with np.load(npz_path, allow_pickle=False) as f:
+        meta = json.loads(str(f["meta_json"]))
+        state = {k[6:]: torch.as_tensor(f[k]) for k in f.files if k.startswith("param/")}
+        steps = f["lc_step"].astype(np.int64)
+        stats = {k: f[f"stat_{k}"].astype(np.float64) for k in STAT_KEYS if f"stat_{k}" in f.files}
+
+    cfg = meta["cfg"]
+    seed = int(meta["seed"])
+    rep_min = int(cfg["rep_min"])
+    nh = int(cfg["n_head"])
+    n_layer = int(cfg["n_layer"])
+
+    task = Induction(cfg, seed)
+    model = task.build_model()
+    model.load_state_dict(state)
+    model.eval()
+
+    smp = an.get_sample(rep_min)
+    probs = p2.fp.probabilities(model, smp["x"])
+    sc = p2.fp.score(p2.fp.true_token(probs, smp), smp)
+
+    pr = task._probe
+    x_pr, rep_pr, src_pr = pr["x"], pr["rep"].numpy(), pr["src"].numpy()
+    maps = [a.numpy() for a in model.attention_maps(x_pr)]
+    bi, ti = np.nonzero(rep_pr)
+    lag = ti - src_pr[bi, ti] + 1
+    lags = sorted(set(lag.tolist()))
+
+    best_head = None
+    best_src_att = 0.0
+    for lyr in range(1, n_layer):
+        for h in range(nh):
+            a = maps[lyr][:, h]
+            src_att = float(a[bi, ti, src_pr[bi, ti]].mean())
+            if src_att > best_src_att:
+                best_src_att = src_att
+
+            def profile(sel: np.ndarray) -> np.ndarray:
+                prof = np.full(len(an.DELTAS), np.nan)
+                for k, dl in enumerate(an.DELTAS):
+                    j = src_pr[bi[sel], ti[sel]] + dl
+                    ok = (j >= 0) & (j <= ti[sel])
+                    if ok.any():
+                        prof[k] = a[bi[sel][ok], ti[sel][ok], j[ok]].mean()
+                return prof
+
+            by_lag = np.array([profile(lag == L) for L in lags])
+            top_by_lag = [an.DELTAS[int(np.nanargmax(row))] for row in by_lag]
+            modal, _ = Counter(top_by_lag).most_common(1)[0]
+            med_att = float(np.nanmedian(by_lag[:, an.DELTAS.index(modal)]))
+            if best_head is None or med_att > best_head["med_att"]:
+                best_head = {"layer": lyr, "head": f"l{lyr}h{h}", "delta": int(modal), "med_att": med_att}
+
+    relay_delta = int(best_head["delta"])
+    loss_rep = float(sc["loss_rep"])
+    decoy = float(sc["deep_decoy_over_clean"])
+    source_l1_end = float(stats["source_l1"][-1])
+
+    is_bt = bool(math.isfinite(loss_rep) and math.isfinite(decoy) and loss_rep < LOSS_T_THRESH and decoy >= DECOY_T_THRESH)
+    if not math.isfinite(loss_rep) or loss_rep >= 2.0:
+        cat = "U"
+    elif is_bt:
+        cat = "T_beh"
+    elif relay_delta != 0:
+        cat = "R"
+    elif source_l1_end > 0.5:
+        cat = "S"
+    else:
+        cat = "M"
+
+    lr = float(meta["train"]["lr"])
+    r1_target = int(round(0.3 / lr))
+    r1_idx = int(np.argmin(np.abs(steps - r1_target)))
+
+    return {
+        "name": meta["name"],
+        "cell_id": meta["cell_id"],
+        "group": meta["group"],
+        "role": "lit_control",
+        "use_rope": False,
+        "n_layer": n_layer,
+        "d_model": int(cfg["d_model"]),
+        "lr": lr,
+        "seed": seed,
+        "n_head": nh,
+        "cat": cat,
+        "is_bt": is_bt,
+        "loss_rep": loss_rep,
+        "deep_decoy_over_clean": decoy,
+        "relay_delta": relay_delta,
+        "best_head": best_head["head"],
+        "best_src_att": round(best_src_att, 4),
+        "r1_aligned": float(stats["r1"][r1_idx]),
+        "rms_m0_aligned": float(stats["rms_m0"][r1_idx]),
+        "rms_emb_step0": float(stats["rms_emb"][0]),
+        "rms_y0_step0": float(stats["rms_y0"][0]),
+        "rms_m0_step0": float(stats["rms_m0"][0]),
+        "wall_s": meta.get("wall_s"),
+    }
+
+
+def analyze(work_dir: Path, out_json: Path, out_md: Path, workers: int = 32) -> dict[str, Any]:
+    paths: list[str] = []
     for sp in LC_CELLS:
         for nh, seeds in ((2, SEEDS_H2), (4, SEEDS_H4)):
             for s in seeds:
                 npz = work_dir / f"{sp.cell_id}_h{nh}_s{s}.npz"
                 if not npz.exists():
                     raise FileNotFoundError(f"Missing {npz}")
-                records.append(p2.classify_p2_run(npz, eval_cache))
+                paths.append(str(npz))
+    with Pool(processes=min(workers, len(paths))) as pool:
+        records = list(pool.map(_classify_lc_worker, paths))
 
     # Load Phase 2 M1 anchors for exact paired McNemar comparison
     p2_res = json.loads((REPO / "docs" / "results" / "v2_analysis" / "relay_confirm_phase2_results.json").read_text())
