@@ -165,7 +165,7 @@ Gibson 的电路追踪和记忆容量部分。第二批的九篇我仍然只核�
 
 读法同上：正文读与我们有关的部分，纯证明的附录不读。每篇末尾写明跳过了什么。
 
-## 7 Nguyen、Reddy，Differential learning kinetics govern the transition from memorization to generalization（arXiv 2412.00104）
+## 7 Nguyen、Reddy，Differential learning kinetics govern the transition…（arXiv 2412.00104）
 
 - **做了什么**：解释"任务多样性一高，模型就从记忆转成上下文学习"这条边界。结论是两个子电路（记忆、泛化）
   基本独立，**谁学得快谁赢**，而不是容量不够才泛化。读了摘要、§1、§2、§3.5、§4、§5；§3 的推导只看了小节标题。
