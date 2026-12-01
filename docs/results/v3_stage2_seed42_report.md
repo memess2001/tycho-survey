@@ -1,6 +1,7 @@
 # Tycho Survey `v3` Stage 2 — Pilot Seed 42 Report (Revised Post-Audit 2026-11-30)
 
 > **Branch:** `origin/v3-roadmap` (`docs/ROADMAP.md` and `origin/relay-confirm` @ `88aeb84` strictly untouched).
+> **Follow-Up De-Confounding Wave (`v2.1`, 2026-12-01):** Completed on `val_seqs = 1,024 / diag_seqs = 64` across all 6 arms (`Arms A/B/C/D + Baseline + Reference`); see [v3_stage2/v2_seed42/v2_deconfound_report.md](v3_stage2/v2_seed42/v2_deconfound_report.md) and [notes/stage2_v2_results_handoff_2026-12-01.md](../../notes/stage2_v2_results_handoff_2026-12-01.md).
 > **Audit Reference:** Revised after Claude's independent audit ([notes/v3_first_look_2026-11-30.md](../../notes/v3_first_look_2026-11-30.md) and `scripts/v3/v3_first_look_audit.py`). Earlier claims of "clean sweep", "real loss win", "11% speedup", and "`R_0(0)` alone governs" are **explicitly retracted below**.
 > **Actual Execution Parameters:** `89.43M` total (`37.9M` non-embedding), 12L `RoPE + SwiGLU + QK-Norm`, `1.0B` tokens of `FineWeb-Edu`, `peak_lr = 2e-3` (revised from `1e-3` in `86ac3c3`), `wd = 0.1`, `batch = 65,536` tok/step (`15,260` steps), **`val_seqs = 64` (`32,768` tok; spec v1.0 stated 256)**, **`diag_seqs = 8` (`4,096` tok)**, `Seed 42`, `1× A100-80GB` (`78.2–79.3` min/arm, `IC-v3.2 = 0.0e+00` across `95/95` evals).
 
