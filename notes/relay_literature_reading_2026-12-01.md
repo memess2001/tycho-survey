@@ -69,7 +69,7 @@
     一致，也是我们的位置中继能抢先的背景。
 - **检索代理的说法**："2 层纯注意力里前一词元头和归纳头分两个阶段形成"——属实（§6.3，图 4d、4e）。
 
-## 4 Zhang 等，Initialization is Critical to Whether Transformers Fit Composite Functions by Reasoning or Memorizing（arXiv 2405.05409）
+## 4 Zhang 等，Initialization is Critical to Whether Transformers Fit Composite Functions…（arXiv 2405.05409）
 
 - **做了什么**：研究**参数初始化尺度**怎样决定模型在组合任务上学"推理解"还是"记忆（对称）解"。
   读了摘要、引言、§3.5–§7、附录 A 和 E；§2 相关工作和 §3 的任务定义细节没有细读。
