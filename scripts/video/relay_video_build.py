@@ -11,6 +11,7 @@ Usage: ``python scripts/video/relay_video_build.py OUT_DIR`` writes ``relay_en.h
 from __future__ import annotations
 
 import html
+import re
 import sys
 from pathlib import Path
 
@@ -387,7 +388,9 @@ def card(title: str, colour: str, body: str, at: float, extra: str = "") -> str:
     return f'<div class="card" data-at="{at}" style="{extra}"><h2><span class="dot" style="background:{colour}"></span>{title}</h2>{body}</div>'
 
 
-def build(lang: str) -> str:
+def build(lang: str, dur: list[float] | None = None, cues: list[dict[float, float]] | None = None) -> str:
+    """``dur`` and ``cues`` re-time the page for a narrated version: per scene, a length in seconds and a map from the
+    built-in reveal times to new ones."""
     t, of = T[lang], T[lang]["of"]
     li = lambda xs: "<ul>" + "".join(f"<li>{x}</li>" for x in xs) + "</ul>"
     s = []
@@ -431,9 +434,12 @@ def build(lang: str) -> str:
     s.append(f'<section class="scene"><h1>{t["t9"]}</h1><div class="cols" style="margin-top:30px"><div class="col">{card(t["c9a"], "#f47230", li(t["l9a"]), 1.0)}</div>'
              f'<div class="col">{card(t["c9b"], "#257de0", li(t["l9b"]), 10.0)}</div></div>'
              f'<div class="bottom"><span class="pill" data-at="20.0">{t["end"]}</span></div></section>')
+    if cues is not None:
+        for i, m in enumerate(cues):
+            s[i] = re.sub(r'data-at="([0-9.]+)"', lambda g: f'data-at="{m[float(g.group(1))]:.2f}"', s[i])
     css = CSS.replace("FONT", t["font"])
     return (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>Relay study explainer</title><style>{css}</style></head><body>'
-            + "".join(s) + f'<div id="nav"></div><script>{JS % DUR}</script></body></html>')
+            + "".join(s) + f'<div id="nav"></div><script>{JS % (dur or DUR)}</script></body></html>')
 
 
 def main() -> int:
