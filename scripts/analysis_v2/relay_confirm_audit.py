@@ -255,6 +255,37 @@ def phase2_audit() -> dict | None:
             "false_calls_of_the_12_run_reading_at_equal_rates": false_calls}
 
 
+def lit_controls_audit() -> dict | None:
+    """The eight control cells of 2 December (192 runs on the seeds of the second study), from their per-run rows."""
+    path = RESULTS / "relay_lit_controls_results.json"
+    if not path.exists():
+        return None
+    rows = json.loads(path.read_text())["runs"]
+    ref: dict[str, dict[int, dict]] = defaultdict(dict)
+    for r in json.loads((RESULTS / "relay_confirm_phase2_results.json").read_text())["runs"]:
+        ref[r["cell_id"]][r["seed"]] = r
+    by: dict[str, dict[int, dict]] = defaultdict(dict)
+    for r in rows:
+        if r["seed"] in by[r["cell_id"]]:
+            raise ValueError(f"duplicate run {r['name']}")
+        by[r["cell_id"]][r["seed"]] = r
+    want = {**{s: 2 for s in range(1048, 1060)}, **{s: 4 for s in range(1060, 1072)}}
+    out = {}
+    for cid, d in by.items():
+        seeds = sorted(d)
+        mine = [works(d[s]) for s in seeds]
+        out[cid] = {"design_as_registered": {s: r["n_head"] for s, r in d.items()} == want,
+                    "stored_reading_differs": sum(works(r) != r["is_bt"] for r in d.values()),
+                    "works": [sum(mine), sum(works(r) for r in d.values() if r["n_head"] == 2), sum(works(r) for r in d.values() if r["n_head"] == 4)],
+                    "categories": dict(Counter(r["cat"] for r in d.values())),
+                    "works_if_loss_below_0.35": sum(r["loss_rep"] < 0.35 and r["deep_decoy_over_clean"] >= 0.9 for r in d.values()),
+                    "loss_median": float(np.median([r["loss_rep"] for r in d.values()])),
+                    "r1_median": float(np.median([r["r1_aligned"] for r in d.values()])),
+                    "mcnemar_p_against_no_scaling": mcnemar(mine, [works(ref["M1-base"][s]) for s in seeds]),
+                    "mcnemar_p_against_both_blocks_0.5": mcnemar(mine, [works(ref["M1-both05"][s]) for s in seeds])}
+    return {"cells": out, "core_hours": round(sum(r["wall_s"] for r in rows) / 3600, 1)}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, default=RESULTS / "relay_confirm_audit.json")
@@ -498,6 +529,9 @@ def main(argv: list[str] | None = None) -> int:
     second = phase2_audit()
     if second:
         out["phase2"] = second
+    controls = lit_controls_audit()
+    if controls:
+        out["literature_controls"] = controls
     args.out.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
 
     # ------------------------------------------------------------------------------------------ print
@@ -553,6 +587,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"{k[7:-16]} " + " ".join(f"{h} {'-' if v is None else format(v, '.2f')}" for h, v in a.items())
                 for k, a in e.items() if k.startswith("auc_")))
         print("  12-run reading at equal rates:", second["false_calls_of_the_12_run_reading_at_equal_rates"])
+    if controls:
+        for cid, c in controls["cells"].items():
+            print(f"  control {cid:18s} works {c['works']} {c['categories']} | loss < 0.35: {c['works_if_loss_below_0.35']} | median loss "
+                  f"{c['loss_median']:.3f} | p against no scaling {c['mcnemar_p_against_no_scaling']:.3g}, against both x0.5 "
+                  f"{c['mcnemar_p_against_both_blocks_0.5']:.3g}")
     return 0
 
 
