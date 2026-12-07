@@ -1,6 +1,7 @@
 # 文献对照实验的独立核对（2026-12-07，顾问 Claude）
 
-核对对象：预注册 `docs/results/relay_lit_controls_spec.md`（`1551610`），脚本 `scripts/analysis_v2/relay_lit_controls.py`，
+核对对象：预注册 `docs/results/relay_lit_controls_spec.md`（`1551610`），
+脚本 `scripts/analysis_v2/relay_lit_controls.py`，
 结果 `docs/results/v2_analysis/relay_lit_controls_results.json`（`d866d2b`，8 格 × 24 个种子 = 192 次，种子 1048–1071，
 与第二轮的 M1 组逐种子配对），以及 `relay_kawata_r_audit.json`。复算在 `relay_confirm_audit.py` 里新增的一节。
 
