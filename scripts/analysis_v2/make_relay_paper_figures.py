@@ -484,16 +484,17 @@ def make_fig_race() -> None:
         ax2.plot(s3, row, color=BLUE, alpha=0.16, lw=0.75)
 
     ax2.plot(s3, np.median(base_band, axis=0), color=ORANGE_DARK, lw=2.2, ls="--", label="Baseline: L0 relay band")
-    ax2.plot(s3, np.median(base_src, axis=0), color=ORANGE_DARK, lw=2.2, ls="-", label="Baseline: L1 source attn")
+    ax2.plot(s3, np.median(base_src, axis=0), color=ORANGE_DARK, lw=2.2, ls="-", label="Baseline: L1 max-head src")
     ax2.plot(s3, np.median(lr01_band, axis=0), color=BLUE_DARK, lw=2.2, ls="--", label="LR ×0.1: L0 relay band")
-    ax2.plot(s3, np.median(lr01_src, axis=0), color=BLUE_DARK, lw=2.2, ls="-", label="LR ×0.1: L1 source attn")
+    ax2.plot(s3, np.median(lr01_src, axis=0), color=BLUE_DARK, lw=2.2, ls="-", label="LR ×0.1: L1 max-head src")
+    ax2.axhline(0.483, color=SLATE, ls=":", lw=1.0, alpha=0.75, label="Uniform L0 band init (0.48)")
     ax2.axvspan(300, 600, color=GRAY_LIGHT, alpha=0.28)
     ax2.set_xlim(0, 3000)
     ax2.set_ylim(-0.03, 1.05)
     ax2.set_xlabel("Training step")
     ax2.set_ylabel("Mean attention mass")
     ax2.set_title("B. Circuit Race: Relay Band vs. Source Attention")
-    ax2.legend(loc="center right", fontsize=7.2, framealpha=0.95)
+    ax2.legend(loc="center right", fontsize=6.9, framealpha=0.95)
 
     # Panel C: Early Layer-0 attention write ratio R1 (0 - 1,200 steps) across baseline, init-only, LR-only, joint
     m_12 = steps <= 1200

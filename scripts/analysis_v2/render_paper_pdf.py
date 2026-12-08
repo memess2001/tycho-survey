@@ -61,6 +61,7 @@ def format_inline(text: str) -> str:
             .replace(r"\ne", "≠")
             .replace(r"\approx", "≈")
             .replace(r"\times", "×")
+            .replace(r"\to", "→")
             .replace(r"\iff", "⟺")
             .replace(r"\quad", " &nbsp; ")
             .replace(r"\max_\ell", "max<sub>ℓ</sub>")
