@@ -614,6 +614,157 @@ def make_fig_wave3() -> None:
     print(f"Saved {out_p}")
 
 
+def make_fig_relay_mechanism() -> None:
+    """New Figure: Attention maps (2-head & 4-head relays) + causal head ablation & activation patching."""
+    import matplotlib.patches as mpatches
+    audit = json.loads((RES / "relay_mechanism_causal_audit.json").read_text())
+    hm = json.loads((RES / "relay_example_heatmaps.json").read_text())
+    summ = audit["summary"]
+
+    fig, axes = plt.subplots(2, 3, figsize=(13.8, 6.85), gridspec_kw={"width_ratios": [1.0, 1.0, 1.15]})
+
+    def _rgb_overlay(mats: list[np.ndarray], colors_rgb: list[tuple[float, float, float]], n: int = 48) -> np.ndarray:
+        """White background blended with per-head attention intensity in distinct hues."""
+        img = np.ones((n, n, 3), dtype=np.float64)
+        for m, rgb in zip(mats, colors_rgb):
+            w = np.clip(m[:n, :n], 0.0, 1.0)
+            # Soft boost for visual crispness on log-ish mid weights
+            w_vis = np.clip(w ** 0.72, 0.0, 1.0)
+            for c in range(3):
+                img[:, :, c] -= w_vis * (1.0 - rgb[c])
+        return np.clip(img, 0.0, 1.0)
+
+    c_blue = (0.145, 0.388, 0.922)    # #2563eb (key head k-1)
+    c_orange = (0.918, 0.345, 0.047)  # #ea580c (value head k)
+    c_teal = (0.051, 0.580, 0.533)    # #0d9488 (weak 4th head k-2)
+    N_POS = 48
+
+    # ---- Panel A: 2-head relay L0 attention (s1048) ----
+    ax = axes[0, 0]
+    a0_h2 = np.array(hm["examples"]["relay_h2_s1048"]["l0_attn"])
+    img_a = _rgb_overlay([a0_h2[0], a0_h2[1]], [c_blue, c_orange], n=N_POS)
+    ax.imshow(img_a, origin="upper", aspect="equal", interpolation="nearest")
+    idx = np.arange(1, N_POS)
+    ax.plot(idx - 1, idx, color=GRAY, ls="--", lw=0.9, alpha=0.85)
+    ax.plot(np.arange(N_POS), np.arange(N_POS), color=GRAY_LIGHT, ls=":", lw=0.7)
+    ax.text(26, 20, "d = 1 line\n(empty: 0.001)", fontsize=6.8, color=SLATE, ha="left",
+            bbox=dict(boxstyle="round,pad=0.2", fc="white", ec=GRAY_LIGHT, alpha=0.88))
+    ax.set_xlabel("Key position k")
+    ax.set_ylabel("Query position r")
+    ax.set_title("A. 2-Head Relay: Layer-0 Attention (s1048)")
+    ax.legend(
+        handles=[
+            mpatches.Patch(color=c_blue, label="L0.h0: key k(r)−1 (97%)"),
+            mpatches.Patch(color=c_orange, label="L0.h1: val k(r) (94%)"),
+        ],
+        loc="lower left", fontsize=6.6, framealpha=0.94,
+    )
+
+    # ---- Panel B: 2-head relay L1 attention (s1048, zoomed repeat queries t=20..42) ----
+    ax = axes[0, 1]
+    a1_h2 = np.array(hm["examples"]["relay_h2_s1048"]["l1_attn"])[1]  # primary retrieval head h1
+    r_lo, r_hi, c_hi = 20, 42, 42
+    ax.imshow(a1_h2[r_lo:r_hi, :c_hi], origin="upper", aspect="auto", cmap="Oranges", vmin=0.0, vmax=0.85, interpolation="nearest")
+    # Repeat queries t in [24..38], true source j = t - 15 (L=16)
+    ts_rep = np.arange(24, 39)
+    ax.plot(ts_rep - 15, ts_rep - r_lo, color=BLUE_DARK, ls="--", lw=1.35, label="True source j = t−L+1 (0.01)")
+    ax.plot(ts_rep - 15 + 11, ts_rep - r_lo, color="#991b1b", ls=":", lw=1.2, label="Shifted site j + 11")
+    ax.axhline(24 - r_lo - 0.5, color=GRAY, ls="-", lw=0.6, alpha=0.6)
+    ax.axhline(38 - r_lo + 0.5, color=GRAY, ls="-", lw=0.6, alpha=0.6)
+    ax.set_yticks(np.arange(0, r_hi - r_lo, 4))
+    ax.set_yticklabels([str(r_lo + v) for v in range(0, r_hi - r_lo, 4)], fontsize=7.0)
+    ax.set_xlabel("Key position p (L = 16, s = 8)")
+    ax.set_ylabel("Query position t (repeat: 24–38)")
+    ax.set_title("B. 2-Head Relay: Layer-1 Head h1")
+    ax.legend(loc="lower left", fontsize=6.5, framealpha=0.94)
+
+    # ---- Panel C: Causal Head Ablation (Mean-Ablation Accuracy across n=24 relays vs textbook) ----
+    ax = axes[0, 2]
+    grps = ["Textbook\n(n = 4)", "2-Head Relays\n(n = 12)", "4-Head Relays\n(n = 12)"]
+    intact = [100 * summ[k]["med_base_acc"] for k in ("LC2_textbook_refs", "M1_base_h2_relays", "M1_base_h4_relays")]
+    keep1 = [100 * summ[k]["med_best_keep1_l0_mean_acc"] for k in ("LC2_textbook_refs", "M1_base_h2_relays", "M1_base_h4_relays")]
+    keep2_h4 = 100 * summ["M1_base_h4_relays"]["med_best_keep2_l0_mean_acc"]
+    gx = np.arange(3)
+    w = 0.27
+    ax.bar(gx - w, intact, width=w, color=BLUE_LIGHT, edgecolor=SLATE, lw=0.7, label="Intact model")
+    ax.bar(gx, keep1, width=w, color=ORANGE, edgecolor=SLATE, lw=0.7, label="Keep best 1 L0 head")
+    ax.bar([2 + w], [keep2_h4], width=w, color=BLUE_DARK, edgecolor=SLATE, lw=0.7, label="Keep best 2 L0 heads (4h)")
+    for i, (v1, v2) in enumerate(zip(intact, keep1)):
+        ax.text(i - w, v1 + 2.0, f"{v1:.1f}%", ha="center", va="bottom", fontsize=7.0, fontweight="bold", color=SLATE)
+        ax.text(i, v2 + 2.0, f"{v2:.1f}%", ha="center", va="bottom", fontsize=7.0, fontweight="bold", color=ORANGE_DARK if i > 0 else SLATE)
+    ax.text(2 + w, keep2_h4 + 2.0, f"{keep2_h4:.1f}%", ha="center", va="bottom", fontsize=7.0, fontweight="bold", color=BLUE_DARK)
+    ax.set_xticks(gx)
+    ax.set_xticklabels(grps, fontsize=7.5)
+    ax.set_ylim(0, 114)
+    ax.set_ylabel("Repeated-token accuracy (%)")
+    ax.set_title("C. Causal Layer-0 Head Mean-Ablation")
+    ax.legend(loc="upper right", fontsize=6.6, framealpha=0.95)
+
+    # ---- Panel D: 4-head relay L0 attention (s1060) ----
+    ax = axes[1, 0]
+    a0_h4 = np.array(hm["examples"]["relay_h4_s1060"]["l0_attn"])
+    img_d = _rgb_overlay([a0_h4[2], 0.55 * (a0_h4[0] + a0_h4[3]), a0_h4[1]], [c_blue, c_orange, c_teal], n=N_POS)
+    ax.imshow(img_d, origin="upper", aspect="equal", interpolation="nearest")
+    ax.plot(idx - 1, idx, color=GRAY, ls="--", lw=0.9, alpha=0.85)
+    ax.plot(np.arange(N_POS), np.arange(N_POS), color=GRAY_LIGHT, ls=":", lw=0.7)
+    ax.text(24, 19, "d = 1 empty\n(med max 0.004\nacross 12 runs)", fontsize=6.5, color=SLATE, ha="left",
+            bbox=dict(boxstyle="round,pad=0.2", fc="white", ec=GRAY_LIGHT, alpha=0.88))
+    ax.set_xlabel("Key position k")
+    ax.set_ylabel("Query position r")
+    ax.set_title("D. 4-Head Relay: Layer-0 Attention (s1060)")
+    ax.legend(
+        handles=[
+            mpatches.Patch(color=c_blue, label="L0.h2: key k(r)−1 (93%)"),
+            mpatches.Patch(color=c_orange, label="L0.h0,h3: val k(r) (89%)"),
+            mpatches.Patch(color=c_teal, label="L0.h1: diffuse k−2 (34%)"),
+        ],
+        loc="lower left", fontsize=6.3, framealpha=0.94,
+    )
+
+    # ---- Panel E: 4-head relay L1 attention (s1060, primary retrieval head h3) ----
+    ax = axes[1, 1]
+    a1_h4 = np.array(hm["examples"]["relay_h4_s1060"]["l1_attn"])[3]
+    ax.imshow(a1_h4[r_lo:r_hi, :c_hi], origin="upper", aspect="auto", cmap="Oranges", vmin=0.0, vmax=0.85, interpolation="nearest")
+    ax.plot(ts_rep - 15, ts_rep - r_lo, color=BLUE_DARK, ls="--", lw=1.35, label="True source j = t−L+1 (0.02)")
+    ax.plot(ts_rep - 15 + 11, ts_rep - r_lo, color="#991b1b", ls=":", lw=1.2, label="Shifted site j + 11")
+    ax.axhline(24 - r_lo - 0.5, color=GRAY, ls="-", lw=0.6, alpha=0.6)
+    ax.axhline(38 - r_lo + 0.5, color=GRAY, ls="-", lw=0.6, alpha=0.6)
+    ax.text(0.03, 0.05, "Corrupt x[t−1] → L1 |Δatt| = 0.002\n(12-run med; 1-token query; decoy 0.60)",
+            transform=ax.transAxes, ha="left", va="bottom", fontsize=6.2, color=SLATE,
+            bbox=dict(boxstyle="round,pad=0.22", fc="white", ec=GRAY_LIGHT, alpha=0.93))
+    ax.set_yticks(np.arange(0, r_hi - r_lo, 4))
+    ax.set_yticklabels([str(r_lo + v) for v in range(0, r_hi - r_lo, 4)], fontsize=7.0)
+    ax.set_xlabel("Key position p (L = 16, s = 8)")
+    ax.set_ylabel("Query position t (repeat: 24–38)")
+    ax.set_title("E. 4-Head Relay: Layer-1 Head h3")
+    ax.legend(loc="upper right", fontsize=6.4, framealpha=0.94)
+
+    # ---- Panel F: Causal Post-L0 Residual Activation Patching (Flip-to-B %) ----
+    ax = axes[1, 2]
+    p_j = [100 * summ[k]["med_patch_j_flipB"] for k in ("LC2_textbook_refs", "M1_base_h2_relays", "M1_base_h4_relays")]
+    p_r = [100 * summ[k]["med_patch_rstar_flipB"] for k in ("LC2_textbook_refs", "M1_base_h2_relays", "M1_base_h4_relays")]
+    p_s = [100 * summ[k]["med_patch_span_flipB"] for k in ("LC2_textbook_refs", "M1_base_h2_relays", "M1_base_h4_relays")]
+    ax.bar(gx - w, p_j, width=w, color=BLUE, edgecolor=SLATE, lw=0.7, label="Patch ONLY true source j")
+    ax.bar(gx, p_r, width=w, color=ORANGE, edgecolor=SLATE, lw=0.7, label="Patch ONLY 1 relay slot r*(j)")
+    ax.bar(gx + w, p_s, width=w, color=ORANGE_DARK, edgecolor=SLATE, lw=0.7, label="Patch post-j span [j+1..t−1]")
+    for i, (v1, v2, v3) in enumerate(zip(p_j, p_r, p_s)):
+        ax.text(i - w, v1 + 2.0, f"{v1:.1f}%", ha="center", va="bottom", fontsize=6.8, fontweight="bold", color=BLUE_DARK if v1 > 5 else SLATE)
+        ax.text(i, v2 + 2.0, f"{v2:.1f}%", ha="center", va="bottom", fontsize=6.8, fontweight="bold", color=ORANGE_DARK if v2 > 5 else SLATE)
+        ax.text(i + w, v3 + 2.0, f"{v3:.1f}%", ha="center", va="bottom", fontsize=6.8, fontweight="bold", color=ORANGE_DARK if v3 > 5 else SLATE)
+    ax.set_xticks(gx)
+    ax.set_xticklabels(grps, fontsize=7.5)
+    ax.set_ylim(0, 124)
+    ax.set_ylabel("Causal interchange flip to Target B (%)")
+    ax.set_title("F. Causal Post-L0 Activation Patching")
+    ax.legend(loc="upper center", fontsize=6.4, framealpha=0.95)
+
+    fig.tight_layout()
+    out_p = OUT / "fig_relay_mechanism_causal.png"
+    fig.savefig(out_p)
+    plt.close(fig)
+    print(f"Saved {out_p}")
+
+
 if __name__ == "__main__":
     make_fig0()
     make_fig1()
@@ -621,3 +772,4 @@ if __name__ == "__main__":
     make_fig3()
     make_fig_race()
     make_fig_wave3()
+    make_fig_relay_mechanism()
