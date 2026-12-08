@@ -5,7 +5,7 @@ minimum (L = rep_min = 12), the query position t is exactly j + 11, so a Layer-0
 the target token x_j straight to t, and the direct path Layer 0 -> unembedding is rewarded at once. Layer 1 then builds
 on the long offsets that Layer 0 has already learned, which gives the relay for L > 12.
 
-Three measurements on fresh exploratory seeds (5000-5005; the confirmation seeds 1048-1071 are not used):
+Measurements on fresh exploratory seeds (5000-5011; the confirmation seeds 1048-1071 are not used):
 
 * ``train``: the usual 2-layer MLP setting of the confirmation studies (AdamW 1e-3, warm-up 200, 12,000 steps), either
   unchanged (``base``) or with Layer 0's direct path blocked (``blocked``): Layer 0's attention and MLP outputs still
@@ -14,13 +14,19 @@ Three measurements on fresh exploratory seeds (5000-5005; the confirmation seeds
 * ``trace``: the first 1,500 steps of ``base`` and of "Layer-0 output learning rate x0.1", every 50 steps, splitting the
   repeat positions by L = 12 versus L > 12: the direct effect of Layer 0 on the target (loss change when Layer 0's
   outputs are removed from the final residual only), Layer-0 attention 11 back, and Layer-1 attention to the true source
-  j and to the relay site j + 11. These runs are exact prefixes of the full runs (same code path, no evaluation in the
-  training loop draws random numbers), which ``trace`` checks against the full run's stored write ratio at step 600.
+  j and to the relay site j + 11. These runs follow the same code path as the full runs (no evaluation in the training
+  loop draws random numbers); ``relay_mech_profile.py long`` checked that its 12,000-step trace of seeds 5000 and 5003
+  ends bit-identical to the ``train`` run (maximum parameter difference 0). The direct effect is measured by removing
+  Layer 0's outputs and re-normalising with ln_f, so it includes a LayerNorm-scale term (outside-review critique).
+* ``detach``: like ``base`` in the forward pass, but with no gradient through Layer 0's direct path (stop-gradient on
+  Layer 0's contribution to the final residual). This separates "the direct-path gradient drives Layer 0" from "Layer 0's
+  output in the final residual changes the forward pass" (dilution, sharing the error), which ``blocked`` confounds.
 * ``classify``: the frozen confirmation classifier on the trained runs (with the blocked forward pass for blocked runs).
 
 Usage (repository root, CPU):
   python scripts/analysis_v2/relay_mech_pilot.py train --variant base --work DIR --jobs 4
   python scripts/analysis_v2/relay_mech_pilot.py train --variant blocked --work DIR --jobs 4
+  python scripts/analysis_v2/relay_mech_pilot.py train --variant detach --seeds 5000-5011 --work DIR --jobs 4
   python scripts/analysis_v2/relay_mech_pilot.py trace --variant base --work DIR --jobs 4
   python scripts/analysis_v2/relay_mech_pilot.py trace --variant lr01 --work DIR --jobs 4
   python scripts/analysis_v2/relay_mech_pilot.py classify --work DIR --out docs/results/v2_analysis/relay_mech_pilot.json
@@ -231,7 +237,7 @@ def main() -> int:
             rows = list(pool.map(_classify_worker, files))
         traces = {v: json.loads((a.work / f"trace_{v}.json").read_text()) for v in ("base", "lr01")
                   if (a.work / f"trace_{v}.json").exists()}
-        a.out.write_text(json.dumps({"status": "exploratory pilot, seeds 5000-5005, not pre-registered",
+        a.out.write_text(json.dumps({"status": "exploratory pilot, seeds 5000-5011, not pre-registered",
                                      "runs": rows, "traces": traces}, indent=1) + "\n")
         for r in sorted(rows, key=lambda r: (r["cell_id"], r["seed"])):
             print(r["cell_id"], r["seed"], r["n_head"], r["cat"], round(r["loss_rep"], 3), round(r["deep_decoy_over_clean"], 3),
