@@ -577,8 +577,8 @@ def make_fig_wave3() -> None:
         ("Init4+LR.1\n(0/24)", [r for r in t_w3 if r["cell_id"] == "W3-init4-lr01"]),
         ("Init.25+LR.5\n(21/24)", [r for r in t_w3 if r["cell_id"] == "W3-init025-lr05"]),
         ("Attn0 ×0.5\n(11/24)", [r for r in t_p2 if r["cell_id"] == "M1-attn05"]),
-        ("Adam 5e-4\n(22/48)", [r for r in t_p2 if r["cell_id"].startswith("M2a-")]),
-        ("Width 128\n(24/48)", [r for r in t_p2 if r["cell_id"].startswith("M2b-")]),
+        ("Adam 5e-4*\n(22/48)", [r for r in t_p2 if r["cell_id"].startswith("M2a-")]),
+        ("Width 128*\n(24/48)", [r for r in t_p2 if r["cell_id"].startswith("M2b-")]),
         ("RoPE + MLP\n(37/48)", [r for r in t_p2 if r["cell_id"].startswith("R1-mlp")]),
     ]
     for gx, (_, rs) in enumerate(groups):
@@ -595,7 +595,7 @@ def make_fig_wave3() -> None:
 
     ax2.axhline(1.20, color=SLATE, ls="--", lw=1.4, label="Frozen threshold r1@600 = 1.20")
     ax2.axvline(5.5, color=GRAY_LIGHT, ls=":", lw=1.0)
-    ax2.axvline(7.5, color=GRAY_LIGHT, ls=":", lw=1.0)
+    ax2.axvline(6.5, color=GRAY_LIGHT, ls=":", lw=1.0)
     ax2.axvline(8.5, color=GRAY_LIGHT, ls=":", lw=1.0)
     ax2.set_yscale("log")
     ax2.set_ylim(0.22, 6.2)
@@ -604,7 +604,7 @@ def make_fig_wave3() -> None:
     ax2.set_xticks(np.arange(len(groups)))
     ax2.set_xticklabels([g[0] for g in groups], fontsize=6.4)
     ax2.set_ylabel("Early Layer-0 write ratio r1 at step 600 (log)")
-    ax2.set_title("B. Out-of-Sample Test of Frozen r1@600 < 1.20 Rule")
+    ax2.set_title("B. Frozen r1@600 < 1.20 Predictor (*prior r1_aligned at 600)")
     ax2.legend(loc="lower left", fontsize=7.2, framealpha=0.95)
 
     fig.tight_layout()
