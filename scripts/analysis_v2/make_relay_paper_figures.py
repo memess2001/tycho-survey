@@ -276,7 +276,8 @@ def make_fig3() -> None:
 
     for xp, k in lr_pts:
         if xp > 0:
-            ax2.annotate(f"{k}/24", (xp, 100 * k / 24), textcoords="offset points", xytext=(6, -12 if xp == 1 else 6),
+            off = (6, -13) if xp in (1, 2) else (6, 6)
+            ax2.annotate(f"{k}/24", (xp, 100 * k / 24), textcoords="offset points", xytext=off,
                          fontsize=8.0, color="#15803d", fontweight="bold")
     for xp, k in init_pts:
         if xp > 0:
@@ -306,7 +307,97 @@ def make_fig3() -> None:
     print(f"Saved {out_p}")
 
 
+def make_fig0() -> None:
+    """Clean 2-panel concept diagram for Page 1: (A) Copying task & two circuits; (B) Two basins & L0 kinetic switch."""
+    from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 3.85), gridspec_kw={"width_ratios": [1.18, 1.0]})
+
+    # Panel A: Single-repeat copying task & two competing strategies
+    ax1.set_xlim(0, 10.6)
+    ax1.set_ylim(0, 4.6)
+    ax1.axis("off")
+    ax1.set_title("A. Single-Repeat Copying Task: Content Lookup vs. Fixed-Offset Relay", fontweight="bold", pad=6)
+
+    tokens = [
+        (0.3, 0.9, "...", "#f8fafc", "#cbd5e1", "#94a3b8"),
+        (1.4, 0.9, "A", "#eff6ff", "#2563eb", "#1d4ed8"),
+        (2.5, 0.9, "B", "#dcfce7", "#16a34a", "#15803d"),
+        (3.6, 3.6, "... random lag L ∈ [12, 32] ...", "#f8fafc", "#cbd5e1", "#64748b"),
+        (7.4, 0.9, "A", "#eff6ff", "#2563eb", "#1d4ed8"),
+        (8.5, 1.0, "?", "#fef3c7", "#d97706", "#b45309"),
+    ]
+    for x, w, txt, fc, ec, tc in tokens:
+        ls = "--" if "random" in txt else "-"
+        box = FancyBboxPatch((x, 1.85), w, 0.85, boxstyle="round,pad=0.06,rounding_size=0.14",
+                             fc=fc, ec=ec, lw=1.6 if ec != "#cbd5e1" else 1.2, ls=ls)
+        ax1.add_patch(box)
+        fs = 9.0 if "random" in txt else 12.0
+        ax1.text(x + w / 2, 2.275, txt, ha="center", va="center", fontsize=fs, fontweight="bold" if fs > 10 else "normal", color=tc)
+
+    # Top blue curved arrow (Induction head)
+    arr_top = FancyArrowPatch((9.0, 2.75), (2.95, 2.75), connectionstyle="arc3,rad=0.28",
+                              arrowstyle="-|>,head_length=6.5,head_width=3.8", lw=2.3, color="#2563eb")
+    ax1.add_patch(arr_top)
+    ax1.text(5.95, 4.18, "Strategy 1: Content-based Induction Circuit (B_T, loss ≈ 0.17)",
+             ha="center", va="center", fontsize=9.2, fontweight="bold", color="#1d4ed8",
+             bbox=dict(boxstyle="round,pad=0.28", fc="#eff6ff", ec="#93c5fd"))
+    ax1.text(5.95, 3.60, "L0 prev-token + L1 content match: finds earlier A → copies B for any lag L",
+             ha="center", va="center", fontsize=8.3, color="#1e40af")
+
+    # Bottom orange dashed curved arrow (Positional relay)
+    arr_bot = FancyArrowPatch((9.0, 1.80), (4.5, 1.80), connectionstyle="arc3,rad=-0.28",
+                              arrowstyle="-|>,head_length=6.5,head_width=3.8", lw=2.1, ls="--", color="#ea580c")
+    ax1.add_patch(arr_bot)
+    ax1.text(6.35, 0.92, "L1 attends to fixed offset δ ≈ 11 regardless of content (fails when L ≠ 12)",
+             ha="center", va="center", fontsize=8.3, color="#9a3412")
+    ax1.text(5.4, 0.34, "Strategy 2: Positional Relay Shortcut (loss ≈ 1.08, permanent trap)",
+             ha="center", va="center", fontsize=9.2, fontweight="bold", color="#c2410c",
+             bbox=dict(boxstyle="round,pad=0.28", fc="#fff7ed", ec="#fdba74"))
+
+    # Panel B: Two-basin potential landscape & Layer-0 kinetic switch
+    ax2.set_xlim(-2.6, 2.6)
+    ax2.set_ylim(-0.35, 2.35)
+    ax2.axis("off")
+    ax2.set_title("B. Two Basins & the Layer-0 Output Kinetic Switch", fontweight="bold", pad=6)
+
+    xs = np.linspace(-2.35, 2.35, 300)
+    # Asymmetric double well: deeper left valley (Textbook) at x=-1.2, shallower right valley (Relay) at x=+1.25
+    ys = 0.28 * (xs ** 4) - 0.85 * (xs ** 2) + 0.16 * xs + 1.15
+    ax2.plot(xs, ys, color="#334155", lw=2.6)
+    ax2.fill_between(xs[xs <= 0.05], ys[xs <= 0.05], -0.25, color="#2563eb", alpha=0.06)
+    ax2.fill_between(xs[xs >= -0.05], ys[xs >= -0.05], -0.25, color="#ea580c", alpha=0.07)
+
+    # Saddle ball (early training)
+    ax2.scatter([0.08], [1.26], s=130, fc="#ffffff", ec="#334155", lw=2.2, zorder=6)
+    ax2.text(0.08, 1.98, "Early training\n(same init & forward!)", ha="center", va="center", fontsize=8.5, fontweight="bold", color="#334155")
+    ax2.plot([0.08, 0.08], [1.42, 1.72], ls=":", color="#94a3b8", lw=1.2)
+
+    # Right path: Default 2L+MLP -> Relay trap
+    arr_r = FancyArrowPatch((0.28, 1.24), (1.12, 0.88), connectionstyle="arc3,rad=-0.22",
+                            arrowstyle="-|>,head_length=6.0,head_width=3.6", lw=2.2, color="#ea580c")
+    ax2.add_patch(arr_r)
+    ax2.scatter([1.22], [0.76], s=130, fc="#ea580c", ec="#9a3412", lw=1.2, zorder=6)
+    ax2.text(1.08, 1.38, "Default 2L+MLP\n(0/72 escape)", ha="center", va="center", fontsize=8.4, fontweight="bold", color="#c2410c")
+    ax2.text(1.28, 0.30, "Relay Trap\nloss ≈ 1.08 · stuck", ha="center", va="center", fontsize=8.8, fontweight="bold", color="#9a3412")
+
+    # Left path: Slow L0 output LR (x0.1) or Joint x0.5 -> Textbook valley
+    arr_l = FancyArrowPatch((-0.12, 1.24), (-1.12, 0.48), connectionstyle="arc3,rad=0.22",
+                            arrowstyle="-|>,head_length=6.0,head_width=3.6", lw=2.3, color="#16a34a")
+    ax2.add_patch(arr_l)
+    ax2.scatter([-1.25], [0.35], s=130, fc="#2563eb", ec="#1e3a8a", lw=1.2, zorder=6)
+    ax2.text(-1.05, 1.36, "Slow L0-out LR ×0.1\n(23/24 rescued!)", ha="center", va="center", fontsize=8.4, fontweight="bold", color="#15803d")
+    ax2.text(-1.25, -0.10, "Textbook Valley\nloss ≈ 0.17 · generalizes", ha="center", va="center", fontsize=8.8, fontweight="bold", color="#1d4ed8")
+
+    fig.tight_layout()
+    out_p = OUT / "fig0_concept_two_basins.png"
+    fig.savefig(out_p)
+    plt.close(fig)
+    print(f"Saved {out_p}")
+
+
 if __name__ == "__main__":
+    make_fig0()
     make_fig1()
     make_fig2()
     make_fig3()
