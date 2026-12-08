@@ -53,12 +53,18 @@ def _load(name: str, fname: str):
 
 lc = _load("relay_lit_controls", "relay_lit_controls.py")
 p2 = sys.modules["relay_confirm_phase2"]
-SEEDS = {5000: 2, 5001: 2, 5002: 2, 5003: 4, 5004: 4, 5005: 4}
+SEEDS = {5000: 2, 5001: 2, 5002: 2, 5003: 4, 5004: 4, 5005: 4,
+         5006: 2, 5007: 2, 5008: 2, 5009: 4, 5010: 4, 5011: 4}
 DELTA = 11                                              # rep_min - 1
 
 
-def patch_blocked(on: bool) -> None:
-    """Replace TinyGPT.forward (class-wide, this process only) by the variant without Layer 0's direct path."""
+def patch_blocked(on: bool | str) -> None:
+    """Replace TinyGPT.forward (class-wide, this process only) by a variant without Layer 0's direct path.
+
+    ``on`` true or "blocked": Layer 0's outputs are removed from the final residual (forward and gradient).
+    ``on`` == "detach": the forward pass is unchanged, but no gradient flows back through Layer 0's direct path
+    (stop-gradient on Layer 0's contribution to the final residual), so Layer 0 learns only through Layer 1.
+    """
     import torch
 
     from tycho.models import transformer as tr
@@ -79,7 +85,11 @@ def patch_blocked(on: bool) -> None:
         for block in self.blocks[1:]:
             h = block(h, mask)
             states.append(h)
-        logits = self.head(self.ln_f(h - (h1 - h0)))      # Layer 0 reaches the output only through Layer 1
+        d = h1 - h0
+        if on == "detach":
+            logits = self.head(self.ln_f(h - d + d.detach()))  # same value; no gradient through the direct path
+        else:
+            logits = self.head(self.ln_f(h - d))              # Layer 0 reaches the output only through Layer 1
         return (logits, states) if return_hidden else logits
 
     tr.TinyGPT.forward = forward
@@ -87,9 +97,10 @@ def patch_blocked(on: bool) -> None:
 
 def job_for(variant: str, seed: int, steps: int | None = None) -> dict:
     cell = {"base": lc.LCCell("MP-base", "mech-pilot"), "blocked": lc.LCCell("MP-blocked", "mech-pilot"),
-            "lr01": lc.LCCell("MP-l0out-lr01", "mech-pilot", l0_out_lr_scale=0.1)}[variant]
+            "lr01": lc.LCCell("MP-l0out-lr01", "mech-pilot", l0_out_lr_scale=0.1),
+            "detach": lc.LCCell("MP-detach", "mech-pilot")}[variant]
     job = lc.make_job(cell, seed, SEEDS[seed], steps_override=steps)
-    job["blocked_direct_path"] = variant == "blocked"
+    job["blocked_direct_path"] = {"blocked": True, "detach": "detach"}.get(variant, False)
     return job
 
 
@@ -98,7 +109,7 @@ def _train_worker(args):
     import torch
 
     torch.set_num_threads(1)
-    patch_blocked(variant == "blocked")
+    patch_blocked({"blocked": True, "detach": "detach"}.get(variant, False))
     return lc.run_one((job_for(variant, seed), str(work), False))
 
 
@@ -185,16 +196,17 @@ def _trace_worker(args):
 
 def _classify_worker(path: str) -> dict:
     meta = json.loads(str(np.load(path)["meta_json"]))
-    patch_blocked(bool(meta.get("blocked_direct_path")))
-    row = p2.classify_p2_npz(Path(path))
-    row["blocked_direct_path"] = bool(meta.get("blocked_direct_path"))
+    patch_blocked(meta.get("blocked_direct_path", False))
+    row = lc._classify_lc_worker(path)
+    row["blocked_direct_path"] = meta.get("blocked_direct_path", False)
     return row
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("what", choices=("train", "trace", "classify"))
-    ap.add_argument("--variant", choices=("base", "blocked", "lr01"), default="base")
+    ap.add_argument("--variant", choices=("base", "blocked", "lr01", "detach"), default="base")
+    ap.add_argument("--seeds", type=str, default="5000-5005", help="inclusive range, e.g. 5000-5011")
     ap.add_argument("--work", type=Path, required=True)
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--steps", type=int, default=1500)
@@ -202,13 +214,15 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=REPO / "docs" / "results" / "v2_analysis" / "relay_mech_pilot.json")
     a = ap.parse_args()
     a.work.mkdir(parents=True, exist_ok=True)
+    lo, hi = (int(v) for v in a.seeds.split("-"))
+    seeds = [s for s in SEEDS if lo <= s <= hi]
     if a.what == "train":
         with Pool(a.jobs) as pool:
-            for msg in pool.imap_unordered(_train_worker, [(a.variant, s, a.work) for s in SEEDS]):
+            for msg in pool.imap_unordered(_train_worker, [(a.variant, s, a.work) for s in seeds]):
                 print(msg, flush=True)
     elif a.what == "trace":
         with Pool(a.jobs) as pool:
-            res = list(pool.imap_unordered(_trace_worker, [(a.variant, s, a.steps, a.every) for s in SEEDS]))
+            res = list(pool.imap_unordered(_trace_worker, [(a.variant, s, a.steps, a.every) for s in seeds]))
         (a.work / f"trace_{a.variant}.json").write_text(json.dumps(sorted(res, key=lambda r: r["seed"])) + "\n")
         print("wrote", a.work / f"trace_{a.variant}.json")
     else:
