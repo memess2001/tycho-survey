@@ -1,10 +1,11 @@
-"""Generate publication-grade TMLR/Workshop figures for the Relay study from committed JSONs.
+"""Generate publication-grade figures for the Relay paper from committed JSONs.
 
-Auto-incorporates Wave-2 results (`relay_lit_controls_wave2_results.json`) when available!
-Outputs:
-  - docs/paper_relay/figures/fig1_phase1_lr_batch_kawata.png
-  - docs/paper_relay/figures/fig2_phase2_lever_and_boundaries.png
-  - docs/paper_relay/figures/fig3_lit_controls_dissection.png
+Follows reviewer feedback (notes/relay_draft_v01_review_2026-12-08.md):
+- Accurate shifted-relay mechanism in Fig 1A (Layer-0 long offsets delta, delta+1
+  write 1-token key + value to j + delta; Layer-1 attends to j + delta).
+- Disciplined 2-color semantic palette (blue = textbook induction; orange = shifted relay;
+  neutral slate gray = baseline / auxiliary), zero exclamation marks or boastful boxes.
+- Plain English axis labels (internal cell IDs stay in Appendix A).
 """
 from __future__ import annotations
 
@@ -22,16 +23,26 @@ RES = REPO / "docs" / "results" / "v2_analysis"
 OUT = REPO / "docs" / "paper_relay" / "figures"
 OUT.mkdir(parents=True, exist_ok=True)
 
+BLUE = "#2563eb"
+BLUE_LIGHT = "#93c5fd"
+BLUE_DARK = "#1e3a8a"
+ORANGE = "#d95f02"
+ORANGE_LIGHT = "#fdba74"
+ORANGE_DARK = "#9a3412"
+GRAY = "#94a3b8"
+GRAY_LIGHT = "#cbd5e1"
+SLATE = "#334155"
+
 plt.rcParams.update({
-    "font.size": 9.6,
-    "axes.titlesize": 10.6,
-    "axes.labelsize": 9.5,
+    "font.size": 9.4,
+    "axes.titlesize": 10.3,
+    "axes.labelsize": 9.3,
     "legend.fontsize": 8.0,
     "figure.dpi": 180,
     "axes.spines.top": False,
     "axes.spines.right": False,
     "axes.grid": True,
-    "grid.alpha": 0.22,
+    "grid.alpha": 0.20,
 })
 
 
@@ -43,7 +54,128 @@ def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return max(0.0, center - half), min(1.0, center + half)
 
 
+def make_fig0() -> None:
+    """Figure 1: (A) Accurate shifted-relay vs textbook-induction circuits; (B) Two outcomes at 12k steps."""
+    from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.0, 4.15), gridspec_kw={"width_ratios": [1.32, 1.0]})
+
+    # Panel A: Accurate circuit comparison (src = j vs shifted relay = j + delta)
+    ax1.set_xlim(0, 11.4)
+    ax1.set_ylim(0, 5.1)
+    ax1.axis("off")
+    ax1.set_title("A. Two Competing 2-Layer Circuits on Single-Repeat Copying", fontweight="bold", pad=6)
+
+    # Token strip: ... [x_{j-2}] [A (j-1)] [B (j)] ... [relay j+delta] ... [A (t)] [? (B)]
+    tokens = [
+        (0.25, 0.85, "k0", "#f8fafc", GRAY_LIGHT, "#64748b", "j-2"),
+        (1.22, 0.88, "A", "#eff6ff", BLUE, BLUE_DARK, "j-1"),
+        (2.22, 0.88, "B", "#eff6ff", BLUE, BLUE_DARK, "j (src)"),
+        (3.22, 1.45, "...", "#f8fafc", GRAY_LIGHT, "#64748b", ""),
+        (4.78, 1.28, "j + δ", "#fff7ed", ORANGE, ORANGE_DARK, "relay site"),
+        (6.18, 2.05, "... lag L ∈ [12, 32] ...", "#f8fafc", GRAY_LIGHT, "#64748b", ""),
+        (8.35, 0.88, "A", "#eff6ff", BLUE, BLUE_DARK, "t"),
+        (9.35, 0.95, "?", "#f8fafc", SLATE, SLATE, "predict B"),
+    ]
+    y_tok = 2.20
+    for x, w, txt, fc, ec, tc, sub in tokens:
+        ls = "--" if "..." in txt else "-"
+        box = FancyBboxPatch(
+            (x, y_tok), w, 0.78,
+            boxstyle="round,pad=0.05,rounding_size=0.12",
+            fc=fc, ec=ec, lw=1.5 if ec != GRAY_LIGHT else 1.0, ls=ls,
+        )
+        ax1.add_patch(box)
+        fs = 8.4 if ("..." in txt or "δ" in txt or txt == "k0") else 11.2
+        ax1.text(x + w / 2, y_tok + 0.39, txt, ha="center", va="center",
+                 fontsize=fs, fontweight="bold" if ec != GRAY_LIGHT else "normal", color=tc)
+        if sub:
+            ax1.text(x + w / 2, y_tok - 0.18, sub, ha="center", va="top", fontsize=7.2, color="#475569")
+
+    # Top path (BLUE): Textbook induction (delta = 0, 2-token key)
+    # L0 short offsets 1 & 2 into j
+    arr_l0_a = FancyArrowPatch((1.66, y_tok + 0.82), (2.56, y_tok + 0.82), connectionstyle="arc3,rad=-0.45",
+                               arrowstyle="-|>,head_length=4.5,head_width=2.8", lw=1.6, color=BLUE)
+    arr_l0_b = FancyArrowPatch((0.67, y_tok + 0.82), (2.42, y_tok + 0.82), connectionstyle="arc3,rad=-0.38",
+                               arrowstyle="-|>,head_length=4.5,head_width=2.8", lw=1.3, ls=":", color=BLUE)
+    ax1.add_patch(arr_l0_a)
+    ax1.add_patch(arr_l0_b)
+    # L1 query at t attends directly to j (delta = 0)
+    arr_l1_tb = FancyArrowPatch((8.79, y_tok + 0.82), (2.78, y_tok + 0.82), connectionstyle="arc3,rad=0.26",
+                                arrowstyle="-|>,head_length=6.0,head_width=3.6", lw=2.2, color=BLUE)
+    ax1.add_patch(arr_l1_tb)
+    ax1.text(1.55, 3.68, "L0 offsets 1, 2\n(2-token key)", ha="center", va="center", fontsize=7.6, color=BLUE_DARK)
+    ax1.text(6.10, 4.18, "L1 attends directly to source j (δ = 0)", ha="center", va="center",
+             fontsize=8.2, color=BLUE_DARK, fontweight="bold")
+    ax1.text(5.70, 4.74, "Textbook Induction (δ = 0, 2-token key): loss ≈ 0.17, decoy retention ≈ 0.99",
+             ha="center", va="center", fontsize=8.6, fontweight="bold", color=BLUE_DARK)
+
+    # Bottom path (ORANGE): Shifted relay (delta = 11, 1-token key)
+    # L0 long offsets delta+1 (12) and delta (11) copy key A and value B to j + delta
+    arr_rl_k = FancyArrowPatch((1.66, y_tok - 0.34), (5.20, y_tok - 0.34), connectionstyle="arc3,rad=0.28",
+                               arrowstyle="-|>,head_length=4.8,head_width=3.0", lw=1.6, ls="--", color=ORANGE)
+    arr_rl_v = FancyArrowPatch((2.66, y_tok - 0.34), (5.38, y_tok - 0.34), connectionstyle="arc3,rad=0.22",
+                               arrowstyle="-|>,head_length=4.8,head_width=3.0", lw=1.6, ls="--", color=ORANGE)
+    ax1.add_patch(arr_rl_k)
+    ax1.add_patch(arr_rl_v)
+    # L1 query at t matches 1-token key at j + delta
+    arr_l1_rl = FancyArrowPatch((8.79, y_tok - 0.34), (5.65, y_tok - 0.34), connectionstyle="arc3,rad=-0.26",
+                                arrowstyle="-|>,head_length=6.0,head_width=3.6", lw=2.2, ls="--", color=ORANGE)
+    ax1.add_patch(arr_l1_rl)
+    ax1.text(3.30, 0.92, "L0 offsets δ+1, δ (12, 11)\ncopy 1 key + value to j + δ",
+             ha="center", va="center", fontsize=7.6, color=ORANGE_DARK)
+    ax1.text(7.55, 0.98, "L1 matches 1-token key\nat shifted site j + δ",
+             ha="center", va="center", fontsize=7.8, color=ORANGE_DARK, fontweight="bold")
+    ax1.text(5.70, 0.26, "Shifted Relay (δ ≈ 11, 1-token key): loss ≈ 1.08, decoy retention ≈ 0.56–0.63",
+             ha="center", va="center", fontsize=8.6, fontweight="bold", color=ORANGE_DARK)
+
+    # Panel B: Two outcomes & Layer-0 output throttling (clean, no hyperbole or !)
+    ax2.set_xlim(-2.6, 2.6)
+    ax2.set_ylim(-0.35, 2.40)
+    ax2.axis("off")
+    ax2.set_title("B. Outcome Bifurcation in 2-Layer + MLP Models (12k Steps)", fontweight="bold", pad=6)
+
+    xs = np.linspace(-2.35, 2.35, 300)
+    ys = 0.28 * (xs ** 4) - 0.85 * (xs ** 2) + 0.16 * xs + 1.15
+    ax2.plot(xs, ys, color=SLATE, lw=2.3)
+    ax2.fill_between(xs[xs <= 0.05], ys[xs <= 0.05], -0.25, color=BLUE, alpha=0.06)
+    ax2.fill_between(xs[xs >= -0.05], ys[xs >= -0.05], -0.25, color=ORANGE, alpha=0.07)
+
+    # Early training starting point
+    ax2.scatter([0.08], [1.26], s=120, fc="#ffffff", ec=SLATE, lw=2.0, zorder=6)
+    ax2.text(0.08, 2.02, "Early training\n(identical init & step-0 output)", ha="center", va="center",
+             fontsize=8.2, fontweight="bold", color=SLATE)
+    ax2.plot([0.08, 0.08], [1.42, 1.72], ls=":", color=GRAY, lw=1.2)
+
+    # Right path: Unscaled baseline -> Shifted relay
+    arr_r = FancyArrowPatch((0.28, 1.24), (1.12, 0.88), connectionstyle="arc3,rad=-0.22",
+                            arrowstyle="-|>,head_length=5.8,head_width=3.4", lw=2.1, color=ORANGE)
+    ax2.add_patch(arr_r)
+    ax2.scatter([1.22], [0.76], s=120, fc=ORANGE, ec=ORANGE_DARK, lw=1.2, zorder=6)
+    ax2.text(0.95, 1.46, "Unscaled baseline\n(72/72 relays at 12k)", ha="center", va="center",
+             fontsize=7.9, fontweight="bold", color=ORANGE_DARK)
+    ax2.text(1.25, 0.28, "Shifted Relay\nloss ≈ 1.08", ha="center", va="center",
+             fontsize=8.5, fontweight="bold", color=ORANGE_DARK)
+
+    # Left path: Slow Layer-0 output LR (0.1x) -> Textbook induction
+    arr_l = FancyArrowPatch((-0.12, 1.24), (-1.12, 0.48), connectionstyle="arc3,rad=0.22",
+                            arrowstyle="-|>,head_length=5.8,head_width=3.4", lw=2.2, color=BLUE)
+    ax2.add_patch(arr_l)
+    ax2.scatter([-1.25], [0.35], s=120, fc=BLUE, ec=BLUE_DARK, lw=1.2, zorder=6)
+    ax2.text(-0.98, 1.44, "Layer-0 output LR ×0.1\n(23/24 textbook)", ha="center", va="center",
+             fontsize=7.9, fontweight="bold", color=BLUE_DARK)
+    ax2.text(-1.25, -0.08, "Textbook Induction\nloss ≈ 0.17", ha="center", va="center",
+             fontsize=8.5, fontweight="bold", color=BLUE_DARK)
+
+    fig.tight_layout()
+    out_p = OUT / "fig0_concept_two_basins.png"
+    fig.savefig(out_p)
+    plt.close(fig)
+    print(f"Saved {out_p}")
+
+
 def make_fig1() -> None:
+    """Figure 4: Phase 1 LR vs batch size and multi-token rep_min vs Kawata R_tok."""
     p1 = json.loads((RES / "relay_confirm_results.json").read_text())
     kw = json.loads((RES / "relay_kawata_r_audit.json").read_text())
 
@@ -52,11 +184,10 @@ def make_fig1() -> None:
         if r["cell_id"].startswith("A1-"):
             by_cell[r["cell_id"]].append(r)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.5))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.4))
 
-    # Panel A: LR vs Batch scatter/line plot of B_T rate across A1 cells
     lrs = [5e-4, 1e-3, 2e-3]
-    colors = {5e-4: "#1b9e77", 1e-3: "#2563eb", 2e-3: "#ea580c"}
+    colors = {5e-4: BLUE_DARK, 1e-3: BLUE, 2e-3: ORANGE}
     markers = {5e-4: "o", 1e-3: "s", 2e-3: "^"}
     labels = {5e-4: "lr = 5e-4", 1e-3: "lr = 1e-3", 2e-3: "lr = 2e-3"}
 
@@ -74,26 +205,25 @@ def make_fig1() -> None:
         xs = [p[0] for p in pts]
         ys = [100 * p[1] for p in pts]
         yerr = [[100 * p[2] for p in pts], [100 * p[3] for p in pts]]
-        ax1.errorbar(xs, ys, yerr=yerr, marker=markers[lr], ms=6.5, lw=2.2, capsize=3.5,
+        ax1.errorbar(xs, ys, yerr=yerr, marker=markers[lr], ms=6.2, lw=2.1, capsize=3.2,
                      color=colors[lr], label=labels[lr])
         for bs, rate, _, _, k, n in pts:
-            off_y = 5.5 if (lr == 5e-4 or (lr == 1e-3 and bs >= 64)) else -9.0
-            if lr == 2e-3 and bs == 32:
-                off_y = 5.0
+            if lr == 5e-4:
+                ox, oy = (18, 2) if bs == 8 else ((-18, 3) if bs == 16 else (18, 3))
+            elif lr == 1e-3:
+                ox, oy = (18, -4) if bs == 32 else ((-18, 3) if bs == 64 else (18, 3))
+            else:
+                ox, oy = (18, 3) if bs == 32 else ((18, -3) if bs == 128 else (-18, 4))
             ax1.annotate(f"{k}/{n}", (bs, 100 * rate), textcoords="offset points",
-                         xytext=(0, off_y), ha="center", fontsize=7.8, color=colors[lr], fontweight="bold")
+                         xytext=(ox, oy), ha="center", fontsize=7.6, color=colors[lr], fontweight="bold")
 
     ax1.set_xscale("log", base=2)
     ax1.set_xticks([8, 16, 32, 64, 128, 256])
     ax1.set_xticklabels(["8", "16", "32", "64", "128", "256"])
-    ax1.set_ylim(-6, 102)
+    ax1.set_ylim(-8, 104)
     ax1.set_xlabel("Batch size B (log2 scale)")
-    ax1.set_ylabel("Textbook circuit rate B_T (%)")
-    ax1.set_title("A. Phase 1 (2L Attn-only): LR Dominates Batch Size")
-    ax1.annotate("Same lr/B ratio:\n5e-4, B=32 (71%) vs\n2e-3, B=128 (13%, p=6e-5)",
-                 xy=(128, 12.5), xytext=(12, 7.0), fontsize=7.6, color="#334155",
-                 bbox=dict(boxstyle="round,pad=0.3", fc="#f8fafc", ec="#cbd5e1"),
-                 arrowprops=dict(arrowstyle="->", color="#64748b", lw=0.9))
+    ax1.set_ylabel("Behavioral induction rate (%, post-hoc)")
+    ax1.set_title("A. 2-Layer Attention-Only: Learning Rate vs. Batch Size")
     ax1.legend(loc="upper left", framealpha=0.94)
 
     # Panel B: Kawata R audit on fixed (lr=1e-3, B=32) slice
@@ -103,19 +233,19 @@ def make_fig1() -> None:
     r_pct = [100 * r["rate_R"] for r in srows]
     r_tok = [r["kawata_R_tok"] for r in srows]
 
-    ax2.plot(rmins, bt_pct, marker="o", ms=6.2, lw=2.3, color="#2563eb", label="Textbook B_T (%)")
-    ax2.plot(rmins, r_pct, marker="s", ms=6.0, lw=2.2, ls="--", color="#ea580c", label="Positional Relay (%)")
-    ax2.set_xlabel("Minimum repeat length rep_min (rep_max = 32)")
-    ax2.set_ylabel("Outcome rate (%, lr=1e-3, B=32)")
+    ax2.plot(rmins, bt_pct, marker="o", ms=6.0, lw=2.2, color=BLUE, label="Textbook induction (%)")
+    ax2.plot(rmins, r_pct, marker="s", ms=5.8, lw=2.1, ls="--", color=ORANGE, label="Shifted relay (%)")
+    ax2.set_xlabel("Minimum repeat length rep_min (max = 32)")
+    ax2.set_ylabel("Outcome rate (%, lr = 1e-3, B = 32)")
     ax2.set_xticks(rmins)
-    ax2.set_ylim(-5, 122)
-    ax2.set_title("B. Non-Monotonic Relay vs. Kawata Concentration R_tok")
+    ax2.set_ylim(-5, 120)
+    ax2.set_title("B. Multi-Token Repeat Length vs. Lag Concentration R_tok")
 
     ax2_r = ax2.twinx()
     ax2_r.spines["top"].set_visible(False)
     ax2_r.grid(False)
-    ax2_r.plot(rmins, r_tok, marker="D", ms=5.2, lw=1.7, ls=":", color="#64748b", label="Kawata R_tok (right axis)")
-    ax2_r.set_ylabel("Kawata lag concentration R_tok", color="#475569")
+    ax2_r.plot(rmins, r_tok, marker="D", ms=5.0, lw=1.6, ls=":", color="#64748b", label="Kawata R_tok (right axis)")
+    ax2_r.set_ylabel("Lag concentration index R_tok", color="#475569")
     ax2_r.tick_params(axis="y", labelcolor="#475569")
     ax2_r.set_ylim(0.02, 0.145)
 
@@ -131,70 +261,65 @@ def make_fig1() -> None:
 
 
 def make_fig2() -> None:
+    """Figure 2: Layer-0 sub-branch asymmetry, width replication, and RoPE/depth boundaries."""
     p2 = json.loads((RES / "relay_confirm_phase2_results.json").read_text())
     d48 = json.loads((RES / "phase2_d1_48k_extension.json").read_text())
     c = p2["cells"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.0, 4.7))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.0, 4.55))
 
-    # Panel A: 2L abs-pos + MLP core lever & branch asymmetry
+    # Panel A: 2-layer abs-pos + MLP core lever & branch asymmetry (2-color semantic palette)
     items_a = [
-        ("M1\nbase", c["M1-base"]["B_T"], 24, "#cbd5e1", "#64748b"),
-        ("MLP0\n×0.5", c["M1-mlp05"]["B_T"], 24, "#cbd5e1", "#64748b"),
-        ("Attn0\n×0.5", c["M1-attn05"]["B_T"], 24, "#93c5fd", "#1d4ed8"),
-        ("Joint\n×0.5", c["M1-both05"]["B_T"], 24, "#2563eb", "#1e3a8a"),
-        ("Joint\n×0.25", c["M1-both025"]["B_T"], 24, "#1d4ed8", "#1e3a8a"),
-        ("M2a\nbase", c["M2a-lr5e4-base"]["B_T"], 24, "#cbd5e1", "#64748b"),
-        ("M2a\n×0.25", c["M2a-lr5e4-both025"]["B_T"], 24, "#2563eb", "#1e3a8a"),
-        ("d=128\nbase*", c["M2b-d128-base"]["B_T"], 24, "#cbd5e1", "#64748b"),
-        ("d=128\n×0.25*", c["M2b-d128-both025"]["B_T"], 24, "#16a34a", "#14532d"),
+        ("AdamW 1e-3\nbase", c["M1-base"]["B_T"], 24, ORANGE_LIGHT),
+        ("MLP0\n×0.5", c["M1-mlp05"]["B_T"], 24, ORANGE_LIGHT),
+        ("Attn0\n×0.5", c["M1-attn05"]["B_T"], 24, BLUE_LIGHT),
+        ("Joint\n×0.5", c["M1-both05"]["B_T"], 24, BLUE),
+        ("Joint\n×0.25", c["M1-both025"]["B_T"], 24, BLUE),
+        ("Adam 5e-4\nbase", c["M2a-lr5e4-base"]["B_T"], 24, ORANGE_LIGHT),
+        ("Adam 5e-4\n×0.25", c["M2a-lr5e4-both025"]["B_T"], 24, BLUE),
+        ("Width 128\nbase", c["M2b-d128-base"]["B_T"], 24, ORANGE_LIGHT),
+        ("Width 128\n×0.25", c["M2b-d128-both025"]["B_T"], 24, BLUE),
     ]
     xs = np.arange(len(items_a))
-    vals = [100 * k / n for _, k, n, _, _ in items_a]
-    cols = [col for *_, col, _ in items_a]
-    ax1.bar(xs, vals, color=cols, width=0.68, edgecolor="#334155", lw=0.7)
-    for x, (_, k, n, _, tcol) in zip(xs, items_a):
-        ax1.text(x, 100 * k / n + 2.5, f"{k}/{n}", ha="center", va="bottom", fontsize=8.0, fontweight="bold", color=tcol)
-    ax1.axvline(4.5, color="#cbd5e1", ls="--", lw=1.0)
-    ax1.axvline(6.5, color="#cbd5e1", ls="--", lw=1.0)
+    vals = [100 * k / n for _, k, n, _ in items_a]
+    cols = [col for *_, col in items_a]
+    ax1.bar(xs, vals, color=cols, width=0.66, edgecolor=SLATE, lw=0.7)
+    for x, (_, k, n, _) in zip(xs, items_a):
+        ax1.text(x, 100 * k / n + 2.5, f"{k}/{n}", ha="center", va="bottom",
+                 fontsize=7.9, fontweight="bold", color=SLATE)
+    ax1.axvline(4.5, color=GRAY_LIGHT, ls="--", lw=1.0)
+    ax1.axvline(6.5, color=GRAY_LIGHT, ls="--", lw=1.0)
     ax1.set_xticks(xs)
-    ax1.set_xticklabels([lbl for lbl, *_ in items_a], fontsize=7.5)
-    ax1.set_ylim(0, 115)
-    ax1.set_ylabel("Textbook circuit rate B_T (%)")
-    ax1.set_title("A. 2L Abs-Pos + MLP: Joint L0 Lever (0/72 → 91/96) & Asymmetry")
-    ax1.annotate("Joint vs Attn-only:\np = 0.0005", xy=(3, 95.8), xytext=(0.4, 78),
-                 fontsize=7.8, color="#1d4ed8", fontweight="bold",
-                 bbox=dict(boxstyle="round,pad=0.28", fc="#eff6ff", ec="#93c5fd"),
-                 arrowprops=dict(arrowstyle="->", color="#2563eb", lw=0.9))
+    ax1.set_xticklabels([lbl for lbl, *_ in items_a], fontsize=7.3)
+    ax1.set_ylim(0, 114)
+    ax1.set_ylabel("Behavioral induction rate (%)")
+    ax1.set_title("A. 2-Layer Abs-Pos + MLP: Layer-0 Output Scaling & Branch Asymmetry")
 
-    # Panel B: Modern Architecture Boundaries (RoPE & 4-Layer Depth)
+    # Panel B: RoPE & 4-Layer Depth Boundaries (blue = RoPE / rescued; orange = abs-pos / relay-bearing)
     items_b = [
-        ("2L RoPE\n1e-3", c["R1-attn-1e3"]["B_T"], 24, "#16a34a"),
-        ("2L RoPE\n2e-3*", c["R1-attn-2e3"]["B_T"], 24, "#60a5fa"),
-        ("RoPE+M\nbase", c["R1-mlp-2e3-base"]["B_T"], 24, "#f59e0b"),
-        ("RoPE+M\n×0.25", c["R1-mlp-2e3-both025"]["B_T"], 24, "#2563eb"),
-        ("4L RoPE\n24k", c["D1-rope-24k"]["B_T"], 24, "#16a34a"),
-        ("4L Abs\n12k*", 7, 24, "#fdba74"),
-        ("4L Abs\n24k", c["D1-abs-24k"]["B_T"], 24, "#fb923c"),
-        ("4L Abs\n48k", d48["total_bt_out_of_24"], 24, "#ea580c"),
-        ("4L Abs\nL0+1×0.5", c["D1-abs-l01_05-24k"]["B_T"], 24, "#94a3b8"),
+        ("2L RoPE\nAttn 1e-3", c["R1-attn-1e3"]["B_T"], 24, BLUE),
+        ("2L RoPE\nAttn 2e-3", c["R1-attn-2e3"]["B_T"], 24, BLUE_LIGHT),
+        ("2L RoPE\n+MLP 2e-3", c["R1-mlp-2e3-base"]["B_T"], 24, ORANGE),
+        ("2L RoPE\n+L0 ×0.25", c["R1-mlp-2e3-both025"]["B_T"], 24, BLUE),
+        ("4L RoPE\n24k", c["D1-rope-24k"]["B_T"], 24, BLUE),
+        ("4L Abs\n12k", 7, 24, ORANGE_LIGHT),
+        ("4L Abs\n24k", c["D1-abs-24k"]["B_T"], 24, ORANGE),
+        ("4L Abs\n48k", d48["total_bt_out_of_24"], 24, ORANGE),
+        ("4L Abs\nL0+1 ×0.5", c["D1-abs-l01_05-24k"]["B_T"], 24, GRAY),
     ]
     xb = np.arange(len(items_b))
     vb = [100 * k / n for _, k, n, _ in items_b]
     cb = [col for *_, col in items_b]
-    ax2.bar(xb, vb, color=cb, width=0.68, edgecolor="#334155", lw=0.7)
+    ax2.bar(xb, vb, color=cb, width=0.66, edgecolor=SLATE, lw=0.7)
     for x, (_, k, n, _) in zip(xb, items_b):
-        ax2.text(x, 100 * k / n + 2.5, f"{k}/{n}", ha="center", va="bottom", fontsize=8.0, fontweight="bold", color="#1e293b")
-    ax2.axvline(3.5, color="#cbd5e1", ls="--", lw=1.0)
+        ax2.text(x, 100 * k / n + 2.5, f"{k}/{n}", ha="center", va="bottom",
+                 fontsize=7.9, fontweight="bold", color=SLATE)
+    ax2.axvline(3.5, color=GRAY_LIGHT, ls="--", lw=1.0)
     ax2.set_xticks(xb)
-    ax2.set_xticklabels([lbl for lbl, *_ in items_b], fontsize=7.6)
-    ax2.set_ylim(0, 118)
-    ax2.set_ylabel("Textbook circuit rate B_T (%)")
-    ax2.set_title("B. Modern Boundaries: RoPE Clears Trap; Scaling Stops at 4L")
-    ax2.annotate("48k ext: 3/3 non-relays pass,\n0/7 relays escape!\nL0+L1 scaling: no net gain",
-                 xy=(7, 74), xytext=(5.0, 91), fontsize=7.4, color="#9a3412", fontweight="bold",
-                 bbox=dict(boxstyle="round,pad=0.3", fc="#fff7ed", ec="#fdba74"),
-                 arrowprops=dict(arrowstyle="->", color="#ea580c", lw=0.9))
+    ax2.set_xticklabels([lbl for lbl, *_ in items_b], fontsize=7.2)
+    ax2.set_ylim(0, 114)
+    ax2.set_ylabel("Behavioral induction rate (%)")
+    ax2.set_title("B. Architectural Boundaries: RoPE vs. 4-Layer Absolute Positions")
 
     fig.tight_layout()
     out_p = OUT / "fig2_phase2_lever_and_boundaries.png"
@@ -204,193 +329,106 @@ def make_fig2() -> None:
 
 
 def make_fig3() -> None:
+    """Figure 3: Specificity controls and Layer-0 init-only vs LR-only vs joint dose response."""
     p2 = json.loads((RES / "relay_confirm_phase2_results.json").read_text())
     w1 = json.loads((RES / "relay_lit_controls_results.json").read_text())
-    w2_path = RES / "relay_lit_controls_wave2_results.json"
-    w2 = json.loads(w2_path.read_text()) if w2_path.exists() else None
+    w2 = json.loads((RES / "relay_lit_controls_wave2_results.json").read_text())
 
     c_p2 = p2["cells"]
     c_w1 = w1["cells"]
-    c_w2 = w2["cells"] if w2 else {}
+    c_w2 = w2["cells"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.0, 4.7))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.0, 4.55))
 
-    # Panel A: Specificity — Global Init (Zhang) vs Layer-1 vs Layer-0
+    # Panel A: Specificity — Global small init vs Layer-1 vs Layer-0
+    g48 = c_w2["LC1-glob-init025-48k"]
     items_a = [
-        ("M1-base\n(unscaled)", c_p2["M1-base"]["B_T"], "24R", "#cbd5e1"),
-        ("Global init\n×0.5 (12k)", c_w1["LC1-glob-init05"]["bt_all"], "22R,1U", "#fca5a5"),
-        ("Global init\n×0.25 (12k)", c_w1["LC1-glob-init025"]["bt_all"], "8R,15U", "#f87171"),
+        ("Unscaled\nbaseline", c_p2["M1-base"]["B_T"], "24R", GRAY_LIGHT),
+        ("Global init\n×0.5 (12k)", c_w1["LC1-glob-init05"]["bt_all"], "22R, 1U", ORANGE_LIGHT),
+        ("Global init\n×0.25 (12k)", c_w1["LC1-glob-init025"]["bt_all"], "8R, 15U", ORANGE_LIGHT),
+        ("Global init\n×0.25 (48k)", g48["bt_all"], f"{g48['cats'].get('R',0)}R, {g48['cats'].get('M',0)}M", ORANGE),
+        ("Global init\n×0.10 (12k)", c_w1["LC1-glob-init01"]["bt_all"], "22U, 2M", ORANGE_LIGHT),
+        ("Layer-1\n×0.5 (12k)", c_w1["LC3-l1-both05"]["bt_all"], "8R, 9U", ORANGE_LIGHT),
+        ("Layer-0\n×0.5 (12k)", c_p2["M1-both05"]["B_T"], "23T, 1R", BLUE),
     ]
-    if "LC1-glob-init025-48k" in c_w2:
-        g48 = c_w2["LC1-glob-init025-48k"]
-        cat_s = f"{g48['cats'].get('R',0)}R,{g48['cats'].get('U',0)}U"
-        items_a.append(("Global init\n×0.25 (48k)", g48["bt_all"], cat_s, "#ef4444"))
-    items_a.extend([
-        ("Global init\n×0.10 (12k)", c_w1["LC1-glob-init01"]["bt_all"], "22U,2M", "#dc2626"),
-        ("Layer-1 only\n×0.5", c_w1["LC3-l1-both05"]["bt_all"], "8R,9U,7M", "#fbbf24"),
-        ("Layer-0 only\n×0.5 (ours)", c_p2["M1-both05"]["B_T"], "23T,1R", "#2563eb"),
-    ])
 
     xa = np.arange(len(items_a))
     va = [100 * k / 24 for _, k, _, _ in items_a]
     ca = [col for *_, col in items_a]
-    ax1.bar(xa, va, color=ca, width=0.62, edgecolor="#334155", lw=0.7)
+    ax1.bar(xa, va, color=ca, width=0.62, edgecolor=SLATE, lw=0.7)
     for x, (_, k, sub, _) in zip(xa, items_a):
-        ax1.text(x, 100 * k / 24 + 2.5, f"{k}/24\n({sub})", ha="center", va="bottom", fontsize=7.4, fontweight="bold", color="#1e293b")
+        ax1.text(x, 100 * k / 24 + 2.5, f"{k}/24\n({sub})", ha="center", va="bottom",
+                 fontsize=7.3, fontweight="bold", color=SLATE)
     ax1.set_xticks(xa)
-    ax1.set_xticklabels([lbl for lbl, *_ in items_a], fontsize=7.6)
+    ax1.set_xticklabels([lbl for lbl, *_ in items_a], fontsize=7.4)
     ax1.set_ylim(0, 118)
-    ax1.set_ylabel("Textbook circuit rate B_T (%)")
-    ax1.set_title("A. Specificity: Global Small Init (Zhang) & Layer-1 Fail; Layer-0 Flips")
+    ax1.set_ylabel("Behavioral induction rate (%)")
+    ax1.set_title("A. Specificity: Global Small Init and Layer-1 vs. Layer-0")
 
-    # Panel B: Dose-response — L0-out Init-only vs L0-out LR-only vs Joint vs All-L0 LR
-    doses = [1.0, 0.5, 0.25, 0.1]
-    x_pos = np.arange(len(doses))
+    # Panel B: Dose response — Joint (init+LR) vs Pure LR-only vs Pure Init-only
+    x_pos = np.arange(4)
 
-    # Joint output scaling (1.0, 0.5, 0.25)
     joint_x = [0, 1, 2]
-    joint_y = [100 * c_p2["M1-base"]["B_T"] / 24, 100 * c_p2["M1-both05"]["B_T"] / 24, 100 * c_p2["M1-both025"]["B_T"] / 24]
-    ax2.plot(joint_x, joint_y, marker="o", ms=7.2, lw=2.5, color="#2563eb", label="L0 Attn+MLP output ×c (init+LR)")
+    joint_y = [
+        100 * c_p2["M1-base"]["B_T"] / 24,
+        100 * c_p2["M1-both05"]["B_T"] / 24,
+        100 * c_p2["M1-both025"]["B_T"] / 24,
+    ]
+    ax2.plot(joint_x, joint_y, marker="o", ms=6.8, lw=2.3, color=BLUE_DARK,
+             label="Layer-0 output ×c (init + LR + WD)")
 
-    # Pure LR-only on L0 outputs (1.0, 0.5, [0.25], 0.1)
-    lr_pts = [(0, c_p2["M1-base"]["B_T"]), (1, c_w1["LC2-l0out-lr05"]["bt_all"])]
-    if "LC2-l0out-lr025" in c_w2:
-        lr_pts.append((2, c_w2["LC2-l0out-lr025"]["bt_all"]))
-    lr_pts.append((3, c_w1["LC2-l0out-lr01"]["bt_all"]))
+    lr_pts = [
+        (0, c_p2["M1-base"]["B_T"]),
+        (1, c_w1["LC2-l0out-lr05"]["bt_all"]),
+        (2, c_w2["LC2-l0out-lr025"]["bt_all"]),
+        (3, c_w1["LC2-l0out-lr01"]["bt_all"]),
+    ]
     ax2.plot([p[0] for p in lr_pts], [100 * p[1] / 24 for p in lr_pts],
-             marker="s", ms=6.8, lw=2.4, ls="-", color="#16a34a", label="L0-out LR ×c only (fwd/init unchanged!)")
+             marker="s", ms=6.4, lw=2.3, ls="-", color=BLUE,
+             label="Layer-0 output LR ×c only (init & forward unchanged)")
 
-    # Pure Init-only on L0 outputs (1.0, 0.5, [0.25], [0.1])
-    init_pts = [(0, c_p2["M1-base"]["B_T"]), (1, c_w1["LC1-l0-init05"]["bt_all"])]
-    if "LC1-l0-init025" in c_w2:
-        init_pts.append((2, c_w2["LC1-l0-init025"]["bt_all"]))
-    if "LC1-l0-init01" in c_w2:
-        init_pts.append((3, c_w2["LC1-l0-init01"]["bt_all"]))
+    init_pts = [
+        (0, c_p2["M1-base"]["B_T"]),
+        (1, c_w1["LC1-l0-init05"]["bt_all"]),
+        (2, c_w2["LC1-l0-init025"]["bt_all"]),
+        (3, c_w2["LC1-l0-init01"]["bt_all"]),
+    ]
     ax2.plot([p[0] for p in init_pts], [100 * p[1] / 24 for p in init_pts],
-             marker="^", ms=7.0, lw=2.2, ls="--", color="#ea580c", label="L0-out Init ×c only (LR unchanged)")
+             marker="^", ms=6.8, lw=2.1, ls="--", color=ORANGE,
+             label="Layer-0 output init ×c only (LR unchanged)")
 
-    # All-L0 LR x0.1 (Gibson App X.2 analog)
     all_l0_bt = 100 * c_w1["LC2-l0all-lr01"]["bt_all"] / 24
-    ax2.scatter([3.0], [all_l0_bt], marker="D", s=64, color="#7c3aed", zorder=5,
-                label="All-L0 LR ×0.1 (15/24 B_T, 0/24 relays!)")
+    ax2.scatter([3.0], [all_l0_bt], marker="D", s=58, color=SLATE, zorder=5,
+                label="All Layer-0 params LR ×0.1 (15/24 <0.30; 0/24 relays)")
 
     for xp, k in lr_pts:
         if xp > 0:
-            off = (6, -13) if xp in (1, 2) else (6, 6)
+            off = (6, -12) if xp in (1, 2) else (5, 5)
             ax2.annotate(f"{k}/24", (xp, 100 * k / 24), textcoords="offset points", xytext=off,
-                         fontsize=8.0, color="#15803d", fontweight="bold")
+                         fontsize=7.9, color=BLUE, fontweight="bold")
     for xp, k in init_pts:
         if xp > 0:
             ax2.annotate(f"{k}/24", (xp, 100 * k / 24), textcoords="offset points", xytext=(-18, 7),
-                         fontsize=8.0, color="#c2410c", fontweight="bold")
-    ax2.annotate("23/24", (1, joint_y[1]), textcoords="offset points", xytext=(-8, 7), fontsize=8.0, color="#1d4ed8", fontweight="bold")
-    ax2.annotate("22/24", (2, joint_y[2]), textcoords="offset points", xytext=(-8, 7), fontsize=8.0, color="#1d4ed8", fontweight="bold")
-    ax2.annotate("15/24 B_T\n(24/24 @<0.35,\n0 relays!)", (3.0, all_l0_bt), textcoords="offset points",
-                 xytext=(-68, -28), fontsize=7.4, color="#6d28d9", fontweight="bold",
-                 arrowprops=dict(arrowstyle="->", color="#7c3aed", lw=0.9))
+                         fontsize=7.9, color=ORANGE_DARK, fontweight="bold")
+    ax2.annotate("23/24", (1, joint_y[1]), textcoords="offset points", xytext=(-8, 7),
+                 fontsize=7.9, color=BLUE_DARK, fontweight="bold")
+    ax2.annotate("22/24", (2, joint_y[2]), textcoords="offset points", xytext=(-8, 7),
+                 fontsize=7.9, color=BLUE_DARK, fontweight="bold")
+    ax2.annotate("15/24\n(0 relays)", (3.0, all_l0_bt), textcoords="offset points",
+                 xytext=(-52, -14), fontsize=7.4, color=SLATE, fontweight="bold")
 
     ax2.set_xticks(x_pos)
-    ax2.set_xticklabels(["1.0\n(base)", "0.5", "0.25", "0.10"])
+    ax2.set_xticklabels(["1.0\n(baseline)", "0.5", "0.25", "0.10"])
     ax2.set_xlim(-0.25, 3.35)
     ax2.set_ylim(-6, 134)
     ax2.set_yticks([0, 20, 40, 60, 80, 100])
-    ax2.set_xlabel("Scaling factor c applied to Layer-0 output matrices")
-    ax2.set_ylabel("Textbook circuit rate B_T (%)")
-    title_b = "B. Kinetic Dissection: Init-Only vs. Pure LR-Only vs. Joint" + ("" if w2 else " [Wave-2 pending]")
-    ax2.set_title(title_b)
-    ax2.legend(loc="upper center", ncol=2, framealpha=0.95, fontsize=7.2)
+    ax2.set_xlabel("Scaling factor c applied to Layer-0 output projections")
+    ax2.set_ylabel("Behavioral induction rate (%)")
+    ax2.set_title("B. Dose Response: LR-Only, Init-Only, and Joint Interaction")
+    ax2.legend(loc="upper center", ncol=1, framealpha=0.95, fontsize=7.3)
 
     fig.tight_layout()
     out_p = OUT / "fig3_lit_controls_dissection.png"
-    fig.savefig(out_p)
-    plt.close(fig)
-    print(f"Saved {out_p}")
-
-
-def make_fig0() -> None:
-    """Clean 2-panel concept diagram for Page 1: (A) Copying task & two circuits; (B) Two basins & L0 kinetic switch."""
-    from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 3.85), gridspec_kw={"width_ratios": [1.18, 1.0]})
-
-    # Panel A: Single-repeat copying task & two competing strategies
-    ax1.set_xlim(0, 10.6)
-    ax1.set_ylim(0, 4.6)
-    ax1.axis("off")
-    ax1.set_title("A. Single-Repeat Copying Task: Content Lookup vs. Fixed-Offset Relay", fontweight="bold", pad=6)
-
-    tokens = [
-        (0.3, 0.9, "...", "#f8fafc", "#cbd5e1", "#94a3b8"),
-        (1.4, 0.9, "A", "#eff6ff", "#2563eb", "#1d4ed8"),
-        (2.5, 0.9, "B", "#dcfce7", "#16a34a", "#15803d"),
-        (3.6, 3.6, "... random lag L ∈ [12, 32] ...", "#f8fafc", "#cbd5e1", "#64748b"),
-        (7.4, 0.9, "A", "#eff6ff", "#2563eb", "#1d4ed8"),
-        (8.5, 1.0, "?", "#fef3c7", "#d97706", "#b45309"),
-    ]
-    for x, w, txt, fc, ec, tc in tokens:
-        ls = "--" if "random" in txt else "-"
-        box = FancyBboxPatch((x, 1.85), w, 0.85, boxstyle="round,pad=0.06,rounding_size=0.14",
-                             fc=fc, ec=ec, lw=1.6 if ec != "#cbd5e1" else 1.2, ls=ls)
-        ax1.add_patch(box)
-        fs = 9.0 if "random" in txt else 12.0
-        ax1.text(x + w / 2, 2.275, txt, ha="center", va="center", fontsize=fs, fontweight="bold" if fs > 10 else "normal", color=tc)
-
-    # Top blue curved arrow (Induction head)
-    arr_top = FancyArrowPatch((9.0, 2.75), (2.95, 2.75), connectionstyle="arc3,rad=0.28",
-                              arrowstyle="-|>,head_length=6.5,head_width=3.8", lw=2.3, color="#2563eb")
-    ax1.add_patch(arr_top)
-    ax1.text(5.95, 4.18, "Strategy 1: Content-based Induction Circuit (B_T, loss ≈ 0.17)",
-             ha="center", va="center", fontsize=9.2, fontweight="bold", color="#1d4ed8",
-             bbox=dict(boxstyle="round,pad=0.28", fc="#eff6ff", ec="#93c5fd"))
-    ax1.text(5.95, 3.60, "L0 prev-token + L1 content match: finds earlier A → copies B for any lag L",
-             ha="center", va="center", fontsize=8.3, color="#1e40af")
-
-    # Bottom orange dashed curved arrow (Positional relay)
-    arr_bot = FancyArrowPatch((9.0, 1.80), (4.5, 1.80), connectionstyle="arc3,rad=-0.28",
-                              arrowstyle="-|>,head_length=6.5,head_width=3.8", lw=2.1, ls="--", color="#ea580c")
-    ax1.add_patch(arr_bot)
-    ax1.text(6.35, 0.92, "L1 attends to fixed offset δ ≈ 11 regardless of content (fails when L ≠ 12)",
-             ha="center", va="center", fontsize=8.3, color="#9a3412")
-    ax1.text(5.4, 0.34, "Strategy 2: Positional Relay Shortcut (loss ≈ 1.08, permanent trap)",
-             ha="center", va="center", fontsize=9.2, fontweight="bold", color="#c2410c",
-             bbox=dict(boxstyle="round,pad=0.28", fc="#fff7ed", ec="#fdba74"))
-
-    # Panel B: Two-basin potential landscape & Layer-0 kinetic switch
-    ax2.set_xlim(-2.6, 2.6)
-    ax2.set_ylim(-0.35, 2.35)
-    ax2.axis("off")
-    ax2.set_title("B. Two Basins & the Layer-0 Output Kinetic Switch", fontweight="bold", pad=6)
-
-    xs = np.linspace(-2.35, 2.35, 300)
-    # Asymmetric double well: deeper left valley (Textbook) at x=-1.2, shallower right valley (Relay) at x=+1.25
-    ys = 0.28 * (xs ** 4) - 0.85 * (xs ** 2) + 0.16 * xs + 1.15
-    ax2.plot(xs, ys, color="#334155", lw=2.6)
-    ax2.fill_between(xs[xs <= 0.05], ys[xs <= 0.05], -0.25, color="#2563eb", alpha=0.06)
-    ax2.fill_between(xs[xs >= -0.05], ys[xs >= -0.05], -0.25, color="#ea580c", alpha=0.07)
-
-    # Saddle ball (early training)
-    ax2.scatter([0.08], [1.26], s=130, fc="#ffffff", ec="#334155", lw=2.2, zorder=6)
-    ax2.text(0.08, 1.98, "Early training\n(same init & forward!)", ha="center", va="center", fontsize=8.5, fontweight="bold", color="#334155")
-    ax2.plot([0.08, 0.08], [1.42, 1.72], ls=":", color="#94a3b8", lw=1.2)
-
-    # Right path: Default 2L+MLP -> Relay trap
-    arr_r = FancyArrowPatch((0.28, 1.24), (1.12, 0.88), connectionstyle="arc3,rad=-0.22",
-                            arrowstyle="-|>,head_length=6.0,head_width=3.6", lw=2.2, color="#ea580c")
-    ax2.add_patch(arr_r)
-    ax2.scatter([1.22], [0.76], s=130, fc="#ea580c", ec="#9a3412", lw=1.2, zorder=6)
-    ax2.text(1.08, 1.38, "Default 2L+MLP\n(0/72 escape)", ha="center", va="center", fontsize=8.4, fontweight="bold", color="#c2410c")
-    ax2.text(1.28, 0.30, "Relay Trap\nloss ≈ 1.08 · stuck", ha="center", va="center", fontsize=8.8, fontweight="bold", color="#9a3412")
-
-    # Left path: Slow L0 output LR (x0.1) or Joint x0.5 -> Textbook valley
-    arr_l = FancyArrowPatch((-0.12, 1.24), (-1.12, 0.48), connectionstyle="arc3,rad=0.22",
-                            arrowstyle="-|>,head_length=6.0,head_width=3.6", lw=2.3, color="#16a34a")
-    ax2.add_patch(arr_l)
-    ax2.scatter([-1.25], [0.35], s=130, fc="#2563eb", ec="#1e3a8a", lw=1.2, zorder=6)
-    ax2.text(-1.05, 1.36, "Slow L0-out LR ×0.1\n(23/24 rescued!)", ha="center", va="center", fontsize=8.4, fontweight="bold", color="#15803d")
-    ax2.text(-1.25, -0.10, "Textbook Valley\nloss ≈ 0.17 · generalizes", ha="center", va="center", fontsize=8.8, fontweight="bold", color="#1d4ed8")
-
-    fig.tight_layout()
-    out_p = OUT / "fig0_concept_two_basins.png"
     fig.savefig(out_p)
     plt.close(fig)
     print(f"Saved {out_p}")

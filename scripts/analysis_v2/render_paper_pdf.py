@@ -32,18 +32,24 @@ def format_inline(text: str) -> str:
     def _math_repl(m: re.Match) -> str:
         expr = m.group(1)
         expr = re.sub(
-            r"\\texttt\{([^}]*)\}",
-            lambda x: '<code class="math-tt">' + x.group(1).replace(r"\_", "_") + "</code>",
-            expr,
-        )
-        expr = re.sub(
             r"\\text\{([^}]*)\}",
-            lambda x: f'<span class="math-rm">{x.group(1)}</span>',
+            lambda x: '<span class="math-rm">' + x.group(1).replace("--", "–") + "</span>",
             expr,
         )
         expr = re.sub(
             r"\\mathrm\{([^}]*)\}",
-            lambda x: f'<span class="math-rm">{x.group(1)}</span>',
+            lambda x: '<span class="math-rm">' + x.group(1) + "</span>",
+            expr,
+        )
+        expr = expr.replace(r"\ln", '<span class="math-rm">ln</span>')
+        # Handle brace subscripts/superscripts first, then single-char ones (ignoring escaped \_)
+        expr = re.sub(r"\^\{([^}]+)\}", r"<sup>\1</sup>", expr)
+        expr = re.sub(r"_\{([^}]+)\}", r"<sub>\1</sub>", expr)
+        expr = re.sub(r"\^([0-9a-zA-Z])", r"<sup>\1</sup>", expr)
+        expr = re.sub(r"(?<!\\)_([0-9a-zA-Z])", r"<sub>\1</sub>", expr)
+        expr = re.sub(
+            r"\\texttt\{([^}]*)\}",
+            lambda x: '<code class="math-tt">' + x.group(1).replace(r"\_", "_") + "</code>",
             expr,
         )
         expr = (
@@ -64,7 +70,6 @@ def format_inline(text: str) -> str:
             .replace(r"\theta", "θ")
             .replace(r"\sqrt{v}", "√v")
             .replace(r"j^\star", "j*")
-            .replace(r"10^4", "10<sup>4</sup>")
             .replace(r"\{", "{")
             .replace(r"\}", "}")
             .replace(r"\_", "_")
@@ -264,7 +269,7 @@ def main() -> None:
 <style>
   @page {{
     size: letter;
-    margin: 0.64in 0.72in 0.66in 0.72in;
+    margin: 0.58in 0.70in 0.60in 0.70in;
     @bottom-center {{
       content: counter(page);
       font-family: 'Georgia', 'Times New Roman', serif;
@@ -275,8 +280,8 @@ def main() -> None:
   * {{ box-sizing: border-box; }}
   body {{
     font-family: 'Georgia', 'Times New Roman', 'Palatino', serif;
-    font-size: 9.75pt;
-    line-height: 1.44;
+    font-size: 9.5pt;
+    line-height: 1.42;
     color: #111827;
     max-width: 7.2in;
     margin: 0 auto;
