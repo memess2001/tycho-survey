@@ -211,11 +211,12 @@ def md_to_html(md_text: str) -> str:
 
         # Unordered list
         if stripped.startswith("- "):
+            is_sub = ln.startswith("  ")
             if in_ol:
                 out.append("</ol>")
                 in_ol = False
             if not in_ul:
-                out.append("<ul>")
+                out.append('<ul class="sub-ul">' if is_sub else "<ul>")
                 in_ul = True
             out.append(f"<li>{format_inline(stripped[2:])}</li>")
             i += 1
@@ -228,7 +229,7 @@ def md_to_html(md_text: str) -> str:
                 out.append("</ul>")
                 in_ul = False
             if not in_ol:
-                out.append("<ol>")
+                out.append(f'<ol start="{m_ol.group(1)}">')
                 in_ol = True
             out.append(f"<li>{format_inline(m_ol.group(2))}</li>")
             i += 1
@@ -261,12 +262,22 @@ def md_to_html(md_text: str) -> str:
 
 
 def main() -> None:
-    body = md_to_html(MD_PATH.read_text(encoding="utf-8"))
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--md", type=Path, default=MD_PATH)
+    ap.add_argument("--html", type=Path, default=HTML_PATH)
+    ap.add_argument("--pdf", type=Path, default=PDF_PATH)
+    args = ap.parse_args()
+
+    md_text = args.md.read_text(encoding="utf-8")
+    title_m = re.search(r"^#\s+(.*)$", md_text, re.M)
+    doc_title = html.escape(title_m.group(1).strip()) if title_m else "Relay Paper Draft"
+    body = md_to_html(md_text)
     doc = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>Slowing Layer-0 Outputs Defeats Positional Shortcuts in 2-Layer Transformers</title>
+<title>{doc_title}</title>
 <style>
   @page {{
     size: letter;
@@ -349,6 +360,7 @@ def main() -> None:
   }}
   p {{ margin: 0 0 5.6pt 0; text-align: justify; }}
   ul, ol {{ margin: 2.5pt 0 6pt 18pt; padding: 0; }}
+  ul.sub-ul {{ margin: 1.5pt 0 5pt 34pt; list-style-type: circle; }}
   li {{ margin-bottom: 3.0pt; text-align: justify; }}
   hr {{ border: none; border-top: 1px solid #e2e8f0; margin: 9pt 0; }}
   code {{
@@ -423,13 +435,13 @@ def main() -> None:
 </body>
 </html>
 """
-    HTML_PATH.write_text(doc, encoding="utf-8")
+    args.html.write_text(doc, encoding="utf-8")
     subprocess.run(
-        [CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={PDF_PATH}", HTML_PATH.resolve().as_uri()],
+        [CHROME, "--headless=new", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={args.pdf}", args.html.resolve().as_uri()],
         check=True,
         stderr=subprocess.DEVNULL,
     )
-    print(f"Rendered {PDF_PATH} ({PDF_PATH.stat().st_size / 1024:.0f} KB)")
+    print(f"Rendered {args.pdf} ({args.pdf.stat().st_size / 1024:.0f} KB)")
 
 
 if __name__ == "__main__":

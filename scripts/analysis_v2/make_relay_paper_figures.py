@@ -531,9 +531,93 @@ def make_fig_race() -> None:
     print(f"Saved {out_p}")
 
 
+def make_fig_wave3() -> None:
+    """Figure 5: (A) Wave-3 mechanistic controls (168 runs); (B) Out-of-sample test of frozen r1@600 < 1.20."""
+    p2 = json.loads((RES / "relay_confirm_phase2_results.json").read_text())
+    w3 = json.loads((RES / "relay_lit_controls_wave3_results.json").read_text())
+    t_w3 = json.loads((RES / "relay_lit_controls_wave3_r1_600_table.json").read_text())
+    t_p2 = json.loads((RES / "relay_phase2_r1_600_oos_table.json").read_text())
+    cw3 = w3["cells"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 4.65), gridspec_kw={"width_ratios": [1.05, 1.15]})
+
+    # Panel A: Wave-3 7 cells + 4L baseline reference
+    items = [
+        ("Early 0–1k\nLR ×0.1", cw3["W3-early-lr01"]["bt_all"], BLUE),
+        ("Late 1k–12k\nLR ×0.1", cw3["W3-late-lr01"]["bt_all"], ORANGE),
+        ("Attn0 only\nLR ×0.1", cw3["W3-attn-lr01"]["bt_all"], BLUE_LIGHT),
+        ("MLP0 only\nLR ×0.1", cw3["W3-mlp-lr01"]["bt_all"], ORANGE),
+        ("Init ×4 +\nLR ×0.1", cw3["W3-init4-lr01"]["bt_all"], ORANGE),
+        ("Init ×0.25 +\nLR ×0.5", cw3["W3-init025-lr05"]["bt_all"], BLUE),
+        ("4L Abs\nbase (7R)", p2["cells"]["D1-abs-24k"]["B_T"], GRAY),
+        ("4L Abs\nL0 LR ×0.1 (0R)", cw3["W3-4l-l0out-lr01"]["bt_all"], BLUE_DARK),
+    ]
+    xs = np.arange(len(items))
+    vals = [100 * k / 24 for _, k, _ in items]
+    cols = [col for *_, col in items]
+    ax1.bar(xs, vals, color=cols, width=0.64, edgecolor=SLATE, lw=0.7)
+    for x, (_, k, _) in zip(xs, items):
+        ax1.text(x, 100 * k / 24 + 2.3, f"{k}/24", ha="center", va="bottom",
+                 fontsize=7.7, fontweight="bold", color=SLATE)
+    for sep in (1.5, 3.5, 5.5):
+        ax1.axvline(sep, color=GRAY_LIGHT, ls="--", lw=0.95)
+    ax1.set_xticks(xs)
+    ax1.set_xticklabels([lbl for lbl, *_ in items], fontsize=7.0)
+    ax1.set_ylim(0, 114)
+    ax1.set_ylabel("Behavioral induction rate (%)")
+    ax1.set_title("A. Wave-3 Mechanistic Controls (168 Runs, Seeds 1048–1071)")
+
+    # Panel B: Frozen r1@600 < 1.20 out-of-sample strip plot (Wave 3 2L + Phase 2 d=64 + d=128 + RoPE contrast)
+    rng = np.random.default_rng(42)
+    groups = [
+        ("Early 0–1k\n(23/24)", [r for r in t_w3 if r["cell_id"] == "W3-early-lr01"]),
+        ("Late 1k–12k\n(0/24)", [r for r in t_w3 if r["cell_id"] == "W3-late-lr01"]),
+        ("Attn0 LR\n(17/24)", [r for r in t_w3 if r["cell_id"] == "W3-attn-lr01"]),
+        ("MLP0 LR\n(0/24)", [r for r in t_w3 if r["cell_id"] == "W3-mlp-lr01"]),
+        ("Init4+LR.1\n(0/24)", [r for r in t_w3 if r["cell_id"] == "W3-init4-lr01"]),
+        ("Init.25+LR.5\n(21/24)", [r for r in t_w3 if r["cell_id"] == "W3-init025-lr05"]),
+        ("Attn0 ×0.5\n(11/24)", [r for r in t_p2 if r["cell_id"] == "M1-attn05"]),
+        ("Adam 5e-4\n(22/48)", [r for r in t_p2 if r["cell_id"].startswith("M2a-")]),
+        ("Width 128\n(24/48)", [r for r in t_p2 if r["cell_id"].startswith("M2b-")]),
+        ("RoPE + MLP\n(37/48)", [r for r in t_p2 if r["cell_id"].startswith("R1-mlp")]),
+    ]
+    for gx, (_, rs) in enumerate(groups):
+        bt_y = [min(r["r1_step600"], 5.2) for r in rs if r["is_bt"]]
+        no_y = [min(r["r1_step600"], 5.2) for r in rs if not r["is_bt"]]
+        if bt_y:
+            jx = gx + rng.uniform(-0.22, 0.22, size=len(bt_y))
+            ax2.scatter(jx, bt_y, s=19, color=BLUE, alpha=0.80, edgecolors="none",
+                        label="Induction (B_T)" if gx == 0 else None, zorder=4)
+        if no_y:
+            jx = gx + rng.uniform(-0.22, 0.22, size=len(no_y))
+            ax2.scatter(jx, no_y, s=22, color=ORANGE, marker="x", lw=1.1, alpha=0.85,
+                        label="Non-induction" if gx == 0 else None, zorder=4)
+
+    ax2.axhline(1.20, color=SLATE, ls="--", lw=1.4, label="Frozen threshold r1@600 = 1.20")
+    ax2.axvline(5.5, color=GRAY_LIGHT, ls=":", lw=1.0)
+    ax2.axvline(7.5, color=GRAY_LIGHT, ls=":", lw=1.0)
+    ax2.axvline(8.5, color=GRAY_LIGHT, ls=":", lw=1.0)
+    ax2.set_yscale("log")
+    ax2.set_ylim(0.22, 6.2)
+    ax2.set_yticks([0.3, 0.5, 0.8, 1.2, 2.0, 3.5, 5.0])
+    ax2.set_yticklabels(["0.3", "0.5", "0.8", "1.2", "2.0", "3.5", "≥5.0"])
+    ax2.set_xticks(np.arange(len(groups)))
+    ax2.set_xticklabels([g[0] for g in groups], fontsize=6.4)
+    ax2.set_ylabel("Early Layer-0 write ratio r1 at step 600 (log)")
+    ax2.set_title("B. Out-of-Sample Test of Frozen r1@600 < 1.20 Rule")
+    ax2.legend(loc="lower left", fontsize=7.2, framealpha=0.95)
+
+    fig.tight_layout()
+    out_p = OUT / "fig5_wave3_and_r1_oos.png"
+    fig.savefig(out_p)
+    plt.close(fig)
+    print(f"Saved {out_p}")
+
+
 if __name__ == "__main__":
     make_fig0()
     make_fig1()
     make_fig2()
     make_fig3()
     make_fig_race()
+    make_fig_wave3()
