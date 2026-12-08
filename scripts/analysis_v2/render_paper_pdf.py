@@ -45,7 +45,7 @@ def format_inline(text: str) -> str:
         # Handle brace subscripts/superscripts first, then single-char ones (ignoring escaped \_)
         expr = re.sub(r"\^\{([^}]+)\}", r"<sup>\1</sup>", expr)
         expr = re.sub(r"_\{([^}]+)\}", r"<sub>\1</sub>", expr)
-        expr = re.sub(r"\^([0-9a-zA-Z])", r"<sup>\1</sup>", expr)
+        expr = re.sub(r"\^([0-9a-zA-Z\*])", r"<sup>\1</sup>", expr)
         expr = re.sub(r"(?<!\\)_([0-9a-zA-Z])", r"<sub>\1</sub>", expr)
         expr = re.sub(
             r"\\texttt\{([^}]*)\}",
@@ -68,6 +68,8 @@ def format_inline(text: str) -> str:
             .replace(r"\sum_\ell", "∑<sub>ℓ</sub>")
             .replace(r"\ell", "ℓ")
             .replace(r"\delta", "δ")
+            .replace(r"\alpha", "α")
+            .replace(r"\mapsto", "↦")
             .replace(r"\theta", "θ")
             .replace(r"\sqrt{v}", "√v")
             .replace(r"j^\star", "j*")

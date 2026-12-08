@@ -765,6 +765,96 @@ def make_fig_relay_mechanism() -> None:
     print(f"Saved {out_p}")
 
 
+def make_fig_wave4() -> None:
+    """Wave-4 figure: (A) 48k 2L baseline horizon; (B) Relative speed vs L0 quietness; (C) 0-300/300-600/600-1000 sub-windows."""
+    w4 = json.loads((RES / "relay_lit_controls_wave4_results.json").read_text())
+    w3 = json.loads((RES / "relay_lit_controls_wave3_results.json").read_text())
+    cw4 = w4["cells"]
+    cw3 = w3["cells"]
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(13.8, 4.35), gridspec_kw={"width_ratios": [1.0, 1.05, 1.15]})
+
+    # ---- Panel A: W4-base-48k horizon (12k, 24k, 36k, 48k) ----
+    hs = [12, 24, 36, 48]
+    rs_48k = [r for r in w4["runs"] if r["cell_id"] == "W4-base-48k"]
+    relay_curves = []
+    for r in rs_48k:
+        ys = [r["horizon"][str(h * 1000)]["loss_rep"] for h in hs]
+        if r["is_bt"]:
+            ax1.plot(hs, ys, color=BLUE_DARK, lw=2.0, marker="o", ms=4.5, label="Lone δ=1 switcher (1/24)", zorder=5)
+        else:
+            relay_curves.append(ys)
+            ax1.plot(hs, ys, color=ORANGE, alpha=0.28, lw=0.95)
+    med_rel = np.median(np.array(relay_curves), axis=0)
+    ax1.plot(hs, med_rel, color=ORANGE_DARK, lw=2.4, marker="s", ms=5.0, label="23/23 long-offset relays (med)", zorder=4)
+    ax1.axhline(0.30, color=SLATE, ls="--", lw=1.0, alpha=0.75, label="Induction loss cutoff (0.30)")
+    ax1.set_xticks(hs)
+    ax1.set_xticklabels(["12k", "24k", "36k", "48k"])
+    ax1.set_ylim(0.0, 1.60)
+    ax1.set_xlabel("Training step (4× baseline budget)")
+    ax1.set_ylabel("Repeated-token loss (nats)")
+    ax1.set_title("A. 2L Baseline Extended to 48k Steps")
+    ax1.legend(loc="upper right", fontsize=6.7, framealpha=0.95)
+
+    # ---- Panel B: Relative speed vs Layer-0 quietness (stacked breakdown out of 24) ----
+    b_specs = [
+        ("Baseline\n(1:1)", {"T_beh": 0, "S": 0, "R": 24, "UM": 0}),
+        ("L1 LR ×4\n(4:1)", {"T_beh": cw4["W4-l1-lr4"]["cats"]["T_beh"], "S": cw4["W4-l1-lr4"]["cats"]["S"],
+                            "R": cw4["W4-l1-lr4"]["cats"]["R"], "UM": cw4["W4-l1-lr4"]["cats"]["U"] + cw4["W4-l1-lr4"]["cats"]["M"]}),
+        ("Global LR ×0.1\n(1:1)", {"T_beh": cw4["W4-glob-lr01"]["cats"]["T_beh"], "S": cw4["W4-glob-lr01"]["cats"]["S"],
+                                   "R": cw4["W4-glob-lr01"]["cats"]["R"], "UM": cw4["W4-glob-lr01"]["cats"]["U"] + cw4["W4-glob-lr01"]["cats"]["M"]}),
+        ("L0-out LR ×0.1\n(10:1)", {"T_beh": 23, "S": 0, "R": 1, "UM": 0}),
+    ]
+    bx = np.arange(len(b_specs))
+    t_vals = np.array([s[1]["T_beh"] for s in b_specs])
+    s_vals = np.array([s[1]["S"] for s in b_specs])
+    r_vals = np.array([s[1]["R"] for s in b_specs])
+    um_vals = np.array([s[1]["UM"] for s in b_specs])
+    ax2.bar(bx, t_vals, width=0.58, color=BLUE, edgecolor=SLATE, lw=0.7, label="Textbook B_T (T)")
+    ax2.bar(bx, s_vals, width=0.58, bottom=t_vals, color=BLUE_LIGHT, edgecolor=SLATE, lw=0.7, label="Incomplete textbook (S, δ=0)")
+    ax2.bar(bx, r_vals, width=0.58, bottom=t_vals + s_vals, color=ORANGE, edgecolor=SLATE, lw=0.7, label="Shifted relay (R)")
+    ax2.bar(bx, um_vals, width=0.58, bottom=t_vals + s_vals + r_vals, color=GRAY_LIGHT, edgecolor=SLATE, lw=0.7, label="Unformed / Mixed (U/M)")
+    top_lbls = ["24R", "4T / 8R\n12U+M", "4T + 20S\n(0 relays)", "23T / 1R"]
+    for i, lbl in enumerate(top_lbls):
+        ax2.text(i, 24.6, lbl, ha="center", va="bottom", fontsize=6.8, fontweight="bold", color=SLATE)
+    ax2.set_xticks(bx)
+    ax2.set_xticklabels([s[0] for s in b_specs], fontsize=7.2)
+    ax2.set_ylim(0, 30.5)
+    ax2.set_yticks([0, 6, 12, 18, 24])
+    ax2.set_ylabel("Runs out of 24 (12k steps)")
+    ax2.set_title("B. Relative Speed vs. Layer-0 Quietness")
+    ax2.legend(loc="upper left", ncol=2, fontsize=6.1, framealpha=0.95)
+
+    # ---- Panel C: Sub-window localization (0-300, 300-600, 600-1000, 0-1000, 1k-12k) ----
+    c_specs = [
+        ("0–300", cw4["W4-win-0-300"]["bt_all"], cw4["W4-win-0-300"]["med_r1_step600"], BLUE),
+        ("300–600", cw4["W4-win-300-600"]["bt_all"], cw4["W4-win-300-600"]["med_r1_step600"], ORANGE),
+        ("600–1k", cw4["W4-win-600-1000"]["bt_all"], cw4["W4-win-600-1000"]["med_r1_step600"], ORANGE),
+        ("0–1k", cw3["W3-early-lr01"]["bt_all"], 0.834, BLUE_DARK),
+        ("1k–12k", cw3["W3-late-lr01"]["bt_all"], 2.014, ORANGE),
+    ]
+    cx = np.arange(len(c_specs))
+    cv = [100 * k / 24 for _, k, _, _ in c_specs]
+    cc = [col for *_, col in c_specs]
+    ax3.bar(cx, cv, width=0.58, color=cc, edgecolor=SLATE, lw=0.7)
+    ax3.axvline(2.5, color=GRAY_LIGHT, ls="--", lw=1.0)
+    for i, (_, k, r6, _) in enumerate(c_specs):
+        ax3.text(i, 100 * k / 24 + 2.5, f"{k}/24\n(R1={r6:.2f})", ha="center", va="bottom",
+                 fontsize=6.9, fontweight="bold", color=BLUE_DARK if k > 0 else SLATE)
+    ax3.set_xticks(cx)
+    ax3.set_xticklabels([s[0] for s in c_specs], fontsize=7.5)
+    ax3.set_ylim(0, 118)
+    ax3.set_xlabel("Active L0-output LR ×0.1 window (steps)")
+    ax3.set_ylabel("Behavioral induction rate (%)")
+    ax3.set_title("C. Early-Window Localization (R1@600 Annotated)")
+
+    fig.tight_layout()
+    out_p = OUT / "fig6_wave4_horizon_relative_subwindow.png"
+    fig.savefig(out_p)
+    plt.close(fig)
+    print(f"Saved {out_p}")
+
+
 if __name__ == "__main__":
     make_fig0()
     make_fig1()
@@ -773,3 +863,4 @@ if __name__ == "__main__":
     make_fig_race()
     make_fig_wave3()
     make_fig_relay_mechanism()
+    make_fig_wave4()
