@@ -434,8 +434,105 @@ def make_fig3() -> None:
     print(f"Saved {out_p}")
 
 
+def make_fig_race() -> None:
+    """Training-trajectory race figure (zero new training; 24+24 runs from s82)."""
+    d = json.loads((RES / "relay_training_curves.json").read_text())
+    steps = np.asarray(d["steps"], dtype=float)
+    base_runs = d["cells"]["M1-base"]
+    lr01_runs = d["cells"]["LC2-l0out-lr01"]
+    both05_runs = d["cells"]["M1-both05"]
+    init01_runs = d["cells"]["LC1-l0-init01"]
+    lr05_runs = d["cells"]["LC2-l0out-lr05"]
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(14.2, 4.15))
+
+    # Panel A: Repeated-token loss (0 - 6,000 steps; all 24+24 individual runs + medians)
+    m_6k = steps <= 6000
+    s6 = steps[m_6k]
+    base_loss = np.array([r["loss_rep"] for r in base_runs])[:, m_6k]
+    lr01_loss = np.array([r["loss_rep"] for r in lr01_runs])[:, m_6k]
+    for row in base_loss:
+        ax1.plot(s6, row, color=ORANGE, alpha=0.18, lw=0.8)
+    for row in lr01_loss:
+        ax1.plot(s6, row, color=BLUE, alpha=0.18, lw=0.8)
+    ax1.plot(s6, np.median(base_loss, axis=0), color=ORANGE_DARK, lw=2.3, label="Unscaled baseline (0/24)")
+    ax1.plot(s6, np.median(lr01_loss, axis=0), color=BLUE_DARK, lw=2.3, label="L0-out LR ×0.1 (23/24)")
+    ax1.axvspan(300, 600, color=GRAY_LIGHT, alpha=0.28, label="Early bifurcation (300–600)")
+    ax1.axhline(0.30, color=SLATE, ls=":", lw=1.0, alpha=0.7)
+    ax1.set_xlim(0, 6000)
+    ax1.set_ylim(0, 4.4)
+    ax1.set_xlabel("Training step")
+    ax1.set_ylabel("Repeated-token loss (nats)")
+    ax1.set_title("A. Repeated-Token Loss (24 + 24 Runs)")
+    ax1.legend(loc="upper right", fontsize=7.4, framealpha=0.95)
+
+    # Panel B: Circuit race — L0 relay-band attention vs L1 induction source attention (0 - 3,000 steps)
+    m_3k = steps <= 3000
+    s3 = steps[m_3k]
+    base_band = np.array([r["band_l0"] for r in base_runs])[:, m_3k]
+    base_src = np.array([r["max_src_upper_head"] for r in base_runs])[:, m_3k]
+    lr01_band = np.array([r["band_l0"] for r in lr01_runs])[:, m_3k]
+    lr01_src = np.array([r["max_src_upper_head"] for r in lr01_runs])[:, m_3k]
+
+    for row in base_band:
+        ax2.plot(s3, row, color=ORANGE, alpha=0.16, lw=0.75, ls="--")
+    for row in base_src:
+        ax2.plot(s3, row, color=ORANGE, alpha=0.16, lw=0.75)
+    for row in lr01_band:
+        ax2.plot(s3, row, color=BLUE, alpha=0.16, lw=0.75, ls="--")
+    for row in lr01_src:
+        ax2.plot(s3, row, color=BLUE, alpha=0.16, lw=0.75)
+
+    ax2.plot(s3, np.median(base_band, axis=0), color=ORANGE_DARK, lw=2.2, ls="--", label="Baseline: L0 relay band")
+    ax2.plot(s3, np.median(base_src, axis=0), color=ORANGE_DARK, lw=2.2, ls="-", label="Baseline: L1 source attn")
+    ax2.plot(s3, np.median(lr01_band, axis=0), color=BLUE_DARK, lw=2.2, ls="--", label="LR ×0.1: L0 relay band")
+    ax2.plot(s3, np.median(lr01_src, axis=0), color=BLUE_DARK, lw=2.2, ls="-", label="LR ×0.1: L1 source attn")
+    ax2.axvspan(300, 600, color=GRAY_LIGHT, alpha=0.28)
+    ax2.set_xlim(0, 3000)
+    ax2.set_ylim(-0.03, 1.05)
+    ax2.set_xlabel("Training step")
+    ax2.set_ylabel("Mean attention mass")
+    ax2.set_title("B. Circuit Race: Relay Band vs. Source Attention")
+    ax2.legend(loc="center right", fontsize=7.2, framealpha=0.95)
+
+    # Panel C: Early Layer-0 attention write ratio R1 (0 - 1,200 steps) across baseline, init-only, LR-only, joint
+    m_12 = steps <= 1200
+    s12 = steps[m_12]
+    base_r1 = np.array([r["r1"] for r in base_runs])[:, m_12]
+    lr01_r1 = np.array([r["r1"] for r in lr01_runs])[:, m_12]
+    init01_r1 = np.array([r["r1"] for r in init01_runs])[:, m_12]
+    lr05_r1 = np.array([r["r1"] for r in lr05_runs])[:, m_12]
+    both05_r1 = np.array([r["r1"] for r in both05_runs])[:, m_12]
+
+    for row in base_r1:
+        ax3.plot(s12, row, color=ORANGE, alpha=0.14, lw=0.75)
+    for row in lr01_r1:
+        ax3.plot(s12, row, color=BLUE, alpha=0.14, lw=0.75)
+
+    ax3.plot(s12, np.median(base_r1, axis=0), color=ORANGE_DARK, lw=2.2, label="Unscaled baseline (0/24)")
+    ax3.plot(s12, np.median(init01_r1, axis=0), color=ORANGE, lw=2.0, ls="--", label="L0-out init ×0.1 (1/24)")
+    ax3.plot(s12, np.median(lr05_r1, axis=0), color="#d97706", lw=2.0, ls=":", label="L0-out LR ×0.5 (1/24)")
+    ax3.plot(s12, np.median(both05_r1, axis=0), color=BLUE, lw=2.0, ls="--", label="Joint output ×0.5 (23/24)")
+    ax3.plot(s12, np.median(lr01_r1, axis=0), color=BLUE_DARK, lw=2.2, label="L0-out LR ×0.1 (23/24)")
+    ax3.axvline(200, color=GRAY, ls=":", lw=1.0)
+    ax3.axvspan(300, 600, color=GRAY_LIGHT, alpha=0.28)
+    ax3.set_xlim(0, 1200)
+    ax3.set_ylim(0, 3.1)
+    ax3.set_xlabel("Training step (warmup ends at 200)")
+    ax3.set_ylabel("Early Layer-0 write ratio rms(y0) / rms(emb)")
+    ax3.set_title("C. Early Layer-0 Growth Window (0–1,200 Steps)")
+    ax3.legend(loc="upper left", fontsize=7.1, framealpha=0.95)
+
+    fig.tight_layout()
+    out_p = OUT / "fig4_training_race.png"
+    fig.savefig(out_p)
+    plt.close(fig)
+    print(f"Saved {out_p}")
+
+
 if __name__ == "__main__":
     make_fig0()
     make_fig1()
     make_fig2()
     make_fig3()
+    make_fig_race()
