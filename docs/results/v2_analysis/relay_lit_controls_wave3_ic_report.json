@@ -1,0 +1,36 @@
+{
+  "ic_w3_1_4l_identity_diff": 0.0,
+  "ic_w3_2_step0_fwd_diffs": {
+    "W3-4l-l0out-lr01": 0.0,
+    "W3-early-lr01": 0.0,
+    "W3-late-lr01": 0.0,
+    "W3-attn-lr01": 0.0,
+    "W3-mlp-lr01": 0.0
+  },
+  "ic_w3_3_early_prefix_diff": 0.0,
+  "ic_w3_3_late_prefix_diff": 0.0,
+  "ic_w3_3_early_post_div": 0.000154,
+  "ic_w3_3_late_post_div": 0.000154,
+  "ic_w3_4_tensor_counts": {
+    "l0_out": 4,
+    "l0_attn_out": 2,
+    "l0_mlp_out": 2
+  },
+  "ic_w3_5_init_checks": {
+    "W3-init4-lr01": {
+      "ratios": [
+        4.0,
+        4.0
+      ],
+      "max_other_diff": 0.0
+    },
+    "W3-init025-lr05": {
+      "ratios": [
+        0.25,
+        0.25
+      ],
+      "max_other_diff": 0.0
+    }
+  },
+  "pass": true
+}
