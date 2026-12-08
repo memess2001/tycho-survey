@@ -309,81 +309,39 @@ def verify_ic_wave4() -> dict[str, Any]:
     }
 
 
-def _worker(args: tuple[dict[str, Any], str, bool]) -> dict[str, Any]:
+def run_one(args: tuple[dict[str, Any], str, bool]) -> str:
     job, cache_dir, force = args
-    t0 = time.perf_counter()
+    import torch
+
     cpath = Path(cache_dir) / f"{job['name']}.npz"
     if cpath.exists() and not force:
-        d = np.load(cpath, allow_pickle=True)
-        meta = json.loads(str(d["meta_json"]))
-        meta["cached"] = True
-        return meta
+        return f"cached {job['name']}"
 
-    model, task, at, stats = train_w4(job)
-    ev = p2.eval_model(model, task, use_rope=False)
-    lc_steps = np.asarray(at, dtype=np.int64)
-    stat_arrays = {f"stat_{k}": np.asarray([stats[s][k] for s in at], dtype=np.float64) for k in STAT_KEYS}
-
-    def _at_step(key: str, target_s: int) -> float | None:
-        if target_s in stats:
-            return float(stats[target_s][key])
-        return None
-
-    r1_300 = _at_step("r1", 300)
-    r1_600 = _at_step("r1", 600)
-    r1_900 = _at_step("r1", 900)
-    r1_1000 = _at_step("r1", 1000)
-    r1_6000 = _at_step("r1", 6000)
-    band_l0_600 = _at_step("band_l0", 600)
-    rms_m0_600 = _at_step("rms_m0", 600)
-    rms_emb_600 = _at_step("rms_emb", 600)
-    m0_ratio_600 = (rms_m0_600 / rms_emb_600) if (rms_m0_600 is not None and rms_emb_600 and rms_emb_600 > 0) else None
-
-    # Horizon checkpoints for 48k runs
-    horizon: dict[str, dict[str, float | None]] = {}
-    for hs in (12_000, 24_000, 36_000, 48_000):
-        if hs in stats:
-            horizon[str(hs)] = {
-                "loss_rep": _at_step("loss_rep", hs),
-                "band_l0": _at_step("band_l0", hs),
-                "source_l1": _at_step("source_l1", hs),
-                "max_src_upper_head": _at_step("max_src_upper_head", hs),
-                "r1": _at_step("r1", hs),
-            }
-
+    t0 = time.monotonic()
+    model, _, at, stats = train_w4(job)
+    wall_s = time.monotonic() - t0
+    arrays: dict[str, Any] = {f"param/{k}": v.detach().cpu().numpy() for k, v in model.state_dict().items()}
+    for k in STAT_KEYS:
+        arrays[f"stat_{k}"] = np.asarray([stats[s][k] for s in at], dtype=np.float64)
     meta = {
-        "name": job["name"],
-        "cell_id": job["cell_id"],
-        "group": job["group"],
-        "n_layer": 2,
-        "steps": int(job["train"]["steps"]),
-        "seed": job["seed"],
-        "n_head": job["n_head"],
-        "r1_step300": r1_300,
-        "r1_step600": r1_600,
-        "r1_step900": r1_900,
-        "r1_step1000": r1_1000,
-        "r1_step6000": r1_6000,
-        "band_l0_step600": band_l0_600,
-        "m0_ratio_step600": m0_ratio_600,
-        "horizon": horizon,
-        "wall_s": round(time.perf_counter() - t0, 2),
-        "cached": False,
-        **ev,
+        **job,
+        "torch_version": torch.__version__,
+        "platform": platform.platform(),
+        "cpu_model": platform.processor() or platform.machine(),
+        "num_threads": 1,
+        "wall_s": round(wall_s, 3),
     }
-    arrays: dict[str, Any] = {
-        "meta_json": np.asarray(json.dumps(meta)),
-        "lc_step": lc_steps,
-        "lc_loss_rep": stat_arrays["stat_loss_rep"],
-        **stat_arrays,
-    }
-    for k, v in model.state_dict().items():
-        arrays[f"param/{k}"] = v.detach().cpu().numpy()
     cpath.parent.mkdir(parents=True, exist_ok=True)
     tmp = cpath.with_suffix(".tmp.npz")
-    np.savez(tmp, **arrays)
+    np.savez_compressed(
+        tmp,
+        lc_step=np.asarray(at, dtype=np.int64),
+        lc_loss_rep=arrays["stat_loss_rep"],
+        meta_json=np.asarray(json.dumps(meta)),
+        **arrays,
+    )
     os.replace(tmp, cpath)
-    return meta
+    return f"done {job['name']} ({wall_s:.1f}s, loss={stats[at[-1]]['loss_rep']:.3f}, max_src={stats[at[-1]]['max_src_upper_head']:.3f})"
 
 
 def _mcnemar_exact(a: list[bool], b: list[bool]) -> dict[str, Any]:
@@ -406,6 +364,41 @@ def _roc_auc(rows: list[dict[str, Any]], key: str = "r1_step600") -> float | Non
         return None
     wins = sum(1.0 if x < y else (0.5 if x == y else 0.0) for x in pos for y in neg)
     return wins / (len(pos) * len(neg))
+
+
+def _extract_step_metrics(npz_path: Path) -> dict[str, Any]:
+    with np.load(npz_path, allow_pickle=True) as d:
+        steps = d["lc_step"].astype(np.int64)
+        idx_map = {int(s): i for i, s in enumerate(steps)}
+
+        def _val(key: str, s: int) -> float | None:
+            if s in idx_map and key in d.files:
+                return float(d[key][idx_map[s]])
+            return None
+
+        rms_m0_600 = _val("stat_rms_m0", 600)
+        rms_emb_600 = _val("stat_rms_emb", 600)
+        m0_ratio_600 = (rms_m0_600 / rms_emb_600) if (rms_m0_600 is not None and rms_emb_600 and rms_emb_600 > 0) else None
+        horizon: dict[str, dict[str, float | None]] = {}
+        for hs in (12_000, 24_000, 36_000, 48_000):
+            if hs in idx_map:
+                horizon[str(hs)] = {
+                    "loss_rep": _val("stat_loss_rep", hs),
+                    "band_l0": _val("stat_band_l0", hs),
+                    "source_l1": _val("stat_source_l1", hs),
+                    "max_src_upper_head": _val("stat_max_src_upper_head", hs),
+                    "r1": _val("stat_r1", hs),
+                }
+        return {
+            "r1_step300": _val("stat_r1", 300),
+            "r1_step600": _val("stat_r1", 600),
+            "r1_step900": _val("stat_r1", 900),
+            "r1_step1000": _val("stat_r1", 1000),
+            "r1_step6000": _val("stat_r1", 6000),
+            "band_l0_step600": _val("stat_band_l0", 600),
+            "m0_ratio_step600": m0_ratio_600,
+            "horizon": horizon,
+        }
 
 
 def _check_prefixes(cache_dir: Path) -> dict[str, Any]:
@@ -432,8 +425,8 @@ def _check_prefixes(cache_dir: Path) -> dict[str, Any]:
                     continue
                 d_new = np.load(p_new, allow_pickle=True)
                 d_ref = np.load(p_ref, allow_pickle=True)
-                i_new = int(np.where(d_new["lc_step"] == step_t)[0][0])
-                i_ref = int(np.where(d_ref["lc_step"] == step_t)[0][0])
+                i_new = int(np.where(d_new["lc_step"].astype(np.int64) == step_t)[0][0])
+                i_ref = int(np.where(d_ref["lc_step"].astype(np.int64) == step_t)[0][0])
                 max_loss_diff = max(max_loss_diff, float(abs(d_new["stat_loss_rep"][i_new] - d_ref["stat_loss_rep"][i_ref])))
                 max_r1_diff = max(max_r1_diff, float(abs(d_new["stat_r1"][i_new] - d_ref["stat_r1"][i_ref])))
                 checked += 1
@@ -446,17 +439,35 @@ def _check_prefixes(cache_dir: Path) -> dict[str, Any]:
     return checks
 
 
-def analyze_and_save(runs: list[dict[str, Any]], ic: dict[str, Any], prefix_checks: dict[str, Any],
-                     wall_total: float, out_json: Path, out_r1_table: Path) -> dict[str, Any]:
+def analyze_and_save(cache_dir: Path, ic: dict[str, Any], prefix_checks: dict[str, Any],
+                     wall_total: float, out_json: Path, out_r1_table: Path, workers: int = 32) -> dict[str, Any]:
+    paths: list[str] = []
+    for cid in DISPLAY_ORDER:
+        for h, seeds in ((2, SEEDS_H2), (4, SEEDS_H4)):
+            for s in seeds:
+                p = cache_dir / f"{cid}_h{h}_s{s}.npz"
+                if not p.exists():
+                    raise FileNotFoundError(f"Missing {p}")
+                paths.append(str(p))
+
+    with Pool(processes=min(workers, len(paths))) as pool:
+        records = list(pool.map(lc._classify_lc_worker, paths))
+
+    runs: list[dict[str, Any]] = []
+    for p_str, rec in zip(paths, records):
+        extra = _extract_step_metrics(Path(p_str))
+        rec_full = {**rec, **extra, "steps": CELL_MAP[rec["cell_id"]].steps}
+        runs.append(rec_full)
+
     p2_res = json.loads((REPO / "docs" / "results" / "v2_analysis" / "relay_confirm_phase2_results.json").read_text())
-    lc2_res = json.loads((REPO / "docs" / "results" / "v2_analysis" / "relay_lit_controls_wave2_results.json").read_text())
+    w1_res = json.loads((REPO / "docs" / "results" / "v2_analysis" / "relay_lit_controls_results.json").read_text())
     w3_res = json.loads((REPO / "docs" / "results" / "v2_analysis" / "relay_lit_controls_wave3_results.json").read_text())
 
     def _ref_map(res_dict: dict[str, Any], cid: str) -> dict[tuple[int, int], bool]:
-        return {(r["n_head"], r["seed"]): bool(p2.is_B_T(r)) for r in res_dict["runs"] if r["cell_id"] == cid}
+        return {(int(r["n_head"]), int(r["seed"])): bool(r["is_bt"]) for r in res_dict["runs"] if r["cell_id"] == cid}
 
     ref_m1 = _ref_map(p2_res, "M1-base")
-    ref_lr01 = _ref_map(lc2_res, "LC2-l0out-lr01")
+    ref_lr01 = _ref_map(w1_res, "LC2-l0out-lr01")
     ref_early = _ref_map(w3_res, "W3-early-lr01")
     ref_late = _ref_map(w3_res, "W3-late-lr01")
 
@@ -469,25 +480,24 @@ def analyze_and_save(runs: list[dict[str, Any]], ic: dict[str, Any], prefix_chec
 
     for cid in DISPLAY_ORDER:
         cr = sorted(by_cell[cid], key=lambda x: (x["n_head"], x["seed"]))
-        keys = [(r["n_head"], r["seed"]) for r in cr]
-        bt_flags = [bool(p2.is_B_T(r)) for r in cr]
-        cats = Counter(p2.classify_p2(r) for r in cr)
+        keys = [(int(r["n_head"]), int(r["seed"])) for r in cr]
+        bt_flags = [bool(r["is_bt"]) for r in cr]
+        cats = Counter(r["cat"] for r in cr)
         r1_600s = [r["r1_step600"] for r in cr if r.get("r1_step600") is not None]
 
         cell_rows = []
         for r, is_bt in zip(cr, bt_flags):
-            cat = p2.classify_p2(r)
             pred = bool(r["r1_step600"] < 1.20) if r.get("r1_step600") is not None else None
             row = {
                 "name": r["name"],
                 "cell_id": cid,
-                "n_head": r["n_head"],
-                "seed": r["seed"],
-                "steps": r["steps"],
+                "n_head": int(r["n_head"]),
+                "seed": int(r["seed"]),
+                "steps": int(r["steps"]),
                 "is_bt": is_bt,
-                "cat": cat,
-                "loss_rep": r["loss_rep"],
-                "deep_decoy_over_clean": r["deep_decoy_over_clean"],
+                "cat": r["cat"],
+                "loss_rep": float(r["loss_rep"]),
+                "deep_decoy_over_clean": float(r["deep_decoy_over_clean"]),
                 "r1_step300": r["r1_step300"],
                 "r1_step600": r["r1_step600"],
                 "r1_step900": r["r1_step900"],
@@ -509,9 +519,9 @@ def analyze_and_save(runs: list[dict[str, Any]], ic: dict[str, Any], prefix_chec
             "n": len(cr),
             "steps": CELL_MAP[cid].steps,
             "bt_all": n_bt,
-            "bt_h2": sum(f for r, f in zip(cr, bt_flags) if r["n_head"] == 2),
-            "bt_h4": sum(f for r, f in zip(cr, bt_flags) if r["n_head"] == 4),
-            "cats": {k: cats.get(k, 0) for k in ("T", "R", "U", "S", "M")},
+            "bt_h2": sum(f for r, f in zip(cr, bt_flags) if int(r["n_head"]) == 2),
+            "bt_h4": sum(f for r, f in zip(cr, bt_flags) if int(r["n_head"]) == 4),
+            "cats": {k: cats.get(k, 0) for k in ("T_beh", "R", "U", "S", "M")},
             "med_loss_rep": float(np.median([r["loss_rep"] for r in cr])),
             "med_decoy_ratio": float(np.median([r["deep_decoy_over_clean"] for r in cr])),
             "med_r1_step600": float(np.median(r1_600s)) if r1_600s else None,
@@ -525,7 +535,7 @@ def analyze_and_save(runs: list[dict[str, Any]], ic: dict[str, Any], prefix_chec
 
     # Key paired Wave-4 contrasts
     def _bt_map(cid: str) -> dict[tuple[int, int], bool]:
-        return {(r["n_head"], r["seed"]): bool(p2.is_B_T(r)) for r in by_cell[cid]}
+        return {(int(r["n_head"]), int(r["seed"])): bool(r["is_bt"]) for r in by_cell[cid]}
 
     m_0 = _bt_map("W4-win-0-300")
     m_3 = _bt_map("W4-win-300-600")
@@ -543,13 +553,19 @@ def analyze_and_save(runs: list[dict[str, Any]], ic: dict[str, Any], prefix_chec
         "glob_lr01_vs_lr01": _mcnemar_exact([ref_lr01[k] for k in keys24], [m_g[k] for k in keys24]),
     }
 
-    # Frozen r1@600 < 1.20 summary across partitions (reporting within-cell AUC + majority oracle!)
+    # Frozen r1@600 < 1.20 summary across partitions (reporting within-cell pair-weighted AUC + majority oracle!)
     def _partition_score(cids: list[str]) -> dict[str, Any]:
         sub = [r for r in r1_table_rows if r["cell_id"] in cids]
         acc = sum(1 for r in sub if r["correct_r1_rule"])
         maj = sum(cells_summary[c]["majority_oracle_correct"] for c in cids)
         mixed_cids = [c for c in cids if 0 < cells_summary[c]["bt_all"] < cells_summary[c]["n"]]
-        mixed_rows = [r for r in sub if r["cell_id"] in mixed_cids]
+        wins, total_pairs = 0.0, 0
+        for c in mixed_cids:
+            cs = [r for r in sub if r["cell_id"] == c]
+            pos = [r["r1_step600"] for r in cs if r["is_bt"] and r["r1_step600"] is not None]
+            neg = [r["r1_step600"] for r in cs if (not r["is_bt"]) and r["r1_step600"] is not None]
+            wins += sum(1.0 if x < y else (0.5 if x == y else 0.0) for x in pos for y in neg)
+            total_pairs += len(pos) * len(neg)
         return {
             "cells": cids,
             "n": len(sub),
@@ -559,7 +575,7 @@ def analyze_and_save(runs: list[dict[str, Any]], ic: dict[str, Any], prefix_chec
             "majority_oracle_acc": round(maj / len(sub), 4) if sub else None,
             "pooled_auc": _roc_auc(sub, "r1_step600"),
             "mixed_cells": mixed_cids,
-            "mixed_pooled_auc": _roc_auc(mixed_rows, "r1_step600") if mixed_rows else None,
+            "within_cell_pair_weighted_auc": round(wins / total_pairs, 4) if total_pairs else None,
         }
 
     r1_summary = {
@@ -612,24 +628,17 @@ def main() -> None:
             for s in seeds:
                 all_jobs.append(make_job(sp, s, h))
 
-    if args.analyze_only:
-        runs = []
-        for j in all_jobs:
-            p = args.cache_dir / f"{j['name']}.npz"
-            d = np.load(p, allow_pickle=True)
-            runs.append(json.loads(str(d["meta_json"])))
-    else:
+    if not args.analyze_only:
         print(f"Launching {len(all_jobs)} Wave-4 runs on {args.jobs} workers -> {args.cache_dir}", flush=True)
         work = [(j, str(args.cache_dir), args.force) for j in all_jobs]
-        runs = []
         with Pool(processes=args.jobs) as pool:
-            for idx, res in enumerate(pool.imap_unordered(_worker, work), 1):
-                runs.append(res)
-                if idx % 24 == 0 or idx == len(all_jobs):
-                    print(f"  completed {idx}/{len(all_jobs)} ({time.perf_counter() - t0:.1f}s) last={res['name']} loss={res['loss_rep']:.3f} r1@600={res['r1_step600']:.3f}", flush=True)
+            for idx, msg in enumerate(pool.imap_unordered(run_one, work), 1):
+                if idx % 12 == 0 or idx == len(all_jobs):
+                    print(f"  [{idx:3d}/{len(all_jobs)}] ({time.perf_counter() - t0:.1f}s) {msg}", flush=True)
 
     prefix_checks = _check_prefixes(args.cache_dir)
-    payload = analyze_and_save(runs, ic, prefix_checks, time.perf_counter() - t0, args.out_json, args.out_r1_table)
+    payload = analyze_and_save(args.cache_dir, ic, prefix_checks, time.perf_counter() - t0,
+                               args.out_json, args.out_r1_table, workers=min(32, args.jobs))
     print("\n=== Wave 4 Summary ===", flush=True)
     for cid in DISPLAY_ORDER:
         c = payload["cells"][cid]
