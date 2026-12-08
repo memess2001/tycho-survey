@@ -212,18 +212,18 @@ def main() -> None:
         pair_relay("W3_4l_lr01_vs_base_Relay", "Wave3", "D1-abs-24k", "W3-4l-l0out-lr01"),
     ]
 
-    # Add Phase 1 headline tests (lr/B matched pair A1-4 vs A1-8; batch sweep A1-2 vs A1-6; RoPE head-count pooled Fisher)
+    # Add Phase 1 headline tests (matched lr/B pair A1-1 vs A1-7; batch sweep A1-6 vs A1-2; RoPE head-count pooled Fisher)
     p1_runs = {}
     for r in p1["runs"]:
         p1_runs.setdefault(r["cell_id"], {})[(int(r["n_head"]), int(r["seed"]))] = r
-    k24_p1 = sorted(p1_runs["A1-4"].keys())
-    a_p1 = [is_bt(p1_runs["A1-8"][k]) for k in k24_p1]
-    b_p1 = [is_bt(p1_runs["A1-4"][k]) for k in k24_p1]
-    tests.append({"id": "P1_matched_lrB_A1_4_vs_A1_8", "group": "Phase1", "metric": "B_T", "a": "A1-8", "b": "A1-4", **mcnemar_exact(a_p1, b_p1)})
+    k24_p1 = sorted(p1_runs["A1-1"].keys())
+    a_p1 = [is_bt(p1_runs["A1-7"][k]) for k in k24_p1]
+    b_p1 = [is_bt(p1_runs["A1-1"][k]) for k in k24_p1]
+    tests.append({"id": "P1_matched_lrB_A1_1_vs_A1_7", "group": "Phase1", "metric": "B_T", "a": "A1-7", "b": "A1-1", **mcnemar_exact(a_p1, b_p1)})
     k48_p1 = sorted(p1_runs["A1-2"].keys())
-    a_b = [is_bt(p1_runs["A1-2"][k]) for k in k48_p1]
-    b_b = [is_bt(p1_runs["A1-6"][k]) for k in k48_p1]
-    tests.append({"id": "P1_batch_A1_6_vs_A1_2", "group": "Phase1", "metric": "B_T", "a": "A1-2", "b": "A1-6", **mcnemar_exact(a_b, b_b)})
+    a_b = [is_bt(p1_runs["A1-6"][k]) for k in k48_p1]
+    b_b = [is_bt(p1_runs["A1-2"][k]) for k in k48_p1]
+    tests.append({"id": "P1_batch_A1_2_vs_A1_6", "group": "Phase1", "metric": "B_T", "a": "A1-6", "b": "A1-2", **mcnemar_exact(a_b, b_b)})
     tests.append({
         "id": "P2_RoPE_headcount_4h_vs_2h_pooled",
         "group": "Phase2",
@@ -241,15 +241,17 @@ def main() -> None:
     if "W4-base-48k" in cells:
         tests.extend([
             pair_bt("W4_base_48k_vs_12k", "Wave4", "M1-base", "W4-base-48k"),
-            pair_bt("W4_glob_lr01_vs_base", "Wave4", "M1-base", "W4-glob-lr01"),
+            pair_bt("W4_l0lr01_vs_base_48k", "Wave4", "W4-base-48k", "LC2-l0out-lr01"),
+            pair_bt("W4_glob_lr01_vs_base_BT", "Wave4", "M1-base", "W4-glob-lr01"),
+            pair_relay("W4_glob_lr01_vs_base_Relay", "Wave4", "M1-base", "W4-glob-lr01"),
             pair_bt("W4_glob_lr01_vs_l0lr01", "Wave4", "W4-glob-lr01", "LC2-l0out-lr01"),
             pair_bt("W4_l1_lr4_vs_base", "Wave4", "M1-base", "W4-l1-lr4"),
             pair_bt("W4_l1_lr4_vs_l0lr01", "Wave4", "W4-l1-lr4", "LC2-l0out-lr01"),
             pair_bt("W4_win_0_300_vs_base", "Wave4", "M1-base", "W4-win-0-300"),
             pair_bt("W4_win_300_600_vs_base", "Wave4", "M1-base", "W4-win-300-600"),
             pair_bt("W4_win_600_1000_vs_base", "Wave4", "M1-base", "W4-win-600-1000"),
-            pair_bt("W4_win_300_600_vs_0_300", "Wave4", "W4-win-0-300", "W4-win-300-600"),
-            pair_bt("W4_win_300_600_vs_600_1000", "Wave4", "W4-win-600-1000", "W4-win-300-600"),
+            pair_bt("W4_win_0_300_vs_300_600", "Wave4", "W4-win-300-600", "W4-win-0-300"),
+            pair_bt("W4_early_0_1000_vs_0_300", "Wave4", "W4-win-0-300", "W3-early-lr01"),
         ])
 
     holm = holm_bonferroni(tests, alpha=0.05)
