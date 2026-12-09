@@ -72,7 +72,7 @@ def make_fig0() -> None:
         (1.22, 0.88, "A", "#eff6ff", BLUE, BLUE_DARK, "j-1"),
         (2.22, 0.88, "B", "#eff6ff", BLUE, BLUE_DARK, "j (src)"),
         (3.22, 1.45, "...", "#f8fafc", GRAY_LIGHT, "#64748b", ""),
-        (4.78, 1.28, "j + δ", "#fff7ed", ORANGE, ORANGE_DARK, "relay site"),
+        (4.78, 1.28, "r(j) > j", "#fff7ed", ORANGE, ORANGE_DARK, "relay site"),
         (6.18, 2.05, "... lag L ∈ [12, 32] ...", "#f8fafc", GRAY_LIGHT, "#64748b", ""),
         (8.35, 0.88, "A", "#eff6ff", BLUE, BLUE_DARK, "t"),
         (9.35, 0.95, "?", "#f8fafc", SLATE, SLATE, "predict B"),
@@ -122,18 +122,18 @@ def make_fig0() -> None:
     arr_l1_rl = FancyArrowPatch((8.79, y_tok - 0.34), (5.65, y_tok - 0.34), connectionstyle="arc3,rad=-0.26",
                                 arrowstyle="-|>,head_length=6.0,head_width=3.6", lw=2.2, ls="--", color=ORANGE)
     ax1.add_patch(arr_l1_rl)
-    ax1.text(3.30, 0.92, "L0 offsets δ+1, δ (12, 11)\ncopy 1 key + value to j + δ",
+    ax1.text(3.30, 0.92, "L0 long offsets route\nkey + value to site r(j) > j",
              ha="center", va="center", fontsize=7.6, color=ORANGE_DARK)
-    ax1.text(7.55, 0.98, "L1 matches 1-token key\nat shifted site j + δ",
+    ax1.text(7.55, 0.98, "L1 matches key at\nshifted site r(j) > j",
              ha="center", va="center", fontsize=7.8, color=ORANGE_DARK, fontweight="bold")
-    ax1.text(5.70, 0.26, "Shifted Relay (δ ≈ 11, 1-token key): loss ≈ 1.08, decoy retention ≈ 0.56–0.63",
-             ha="center", va="center", fontsize=8.6, fontweight="bold", color=ORANGE_DARK)
+    ax1.text(5.70, 0.26, "Shifted Relay (modal δ = 9–11 in 23/24): loss ≈ 1.08, decoy ≈ 0.56–0.63 (12k)",
+             ha="center", va="center", fontsize=8.4, fontweight="bold", color=ORANGE_DARK)
 
     # Panel B: Two outcomes & Layer-0 output throttling (clean, no hyperbole or !)
     ax2.set_xlim(-2.6, 2.6)
     ax2.set_ylim(-0.35, 2.40)
     ax2.axis("off")
-    ax2.set_title("B. Outcome Bifurcation in 2-Layer + MLP Models (12k Steps)", fontweight="bold", pad=6)
+    ax2.set_title("B. Outcome Bifurcation in 2-Layer + MLP Models", fontweight="bold", pad=6)
 
     xs = np.linspace(-2.35, 2.35, 300)
     ys = 0.28 * (xs ** 4) - 0.85 * (xs ** 2) + 0.16 * xs + 1.15
@@ -152,8 +152,8 @@ def make_fig0() -> None:
                             arrowstyle="-|>,head_length=5.8,head_width=3.4", lw=2.1, color=ORANGE)
     ax2.add_patch(arr_r)
     ax2.scatter([1.22], [0.76], s=120, fc=ORANGE, ec=ORANGE_DARK, lw=1.2, zorder=6)
-    ax2.text(0.95, 1.46, "Unscaled baseline\n(72/72 relays at 12k)", ha="center", va="center",
-             fontsize=7.9, fontweight="bold", color=ORANGE_DARK)
+    ax2.text(0.86, 1.50, "Unscaled baseline\n(72/72 relays at 12k;\n23/23 long-offset at 48k)", ha="center", va="center",
+             fontsize=7.0, fontweight="bold", color=ORANGE_DARK)
     ax2.text(1.25, 0.28, "Shifted Relay\nloss ≈ 1.08", ha="center", va="center",
              fontsize=8.5, fontweight="bold", color=ORANGE_DARK)
 
@@ -363,7 +363,7 @@ def make_fig3() -> None:
     ax1.set_xticklabels([lbl for lbl, *_ in items_a], fontsize=7.4)
     ax1.set_ylim(0, 118)
     ax1.set_ylabel("Behavioral induction rate (%)")
-    ax1.set_title("A. Specificity: Global Small Init and Layer-1 vs. Layer-0")
+    ax1.set_title("A. Global Small Init & Layer-1 vs. Layer-0 Output Scaling")
 
     # Panel B: Dose response — Joint (init+LR) vs Pure LR-only vs Pure Init-only
     x_pos = np.arange(4)
@@ -457,7 +457,7 @@ def make_fig_race() -> None:
         ax1.plot(s6, row, color=BLUE, alpha=0.18, lw=0.8)
     ax1.plot(s6, np.median(base_loss, axis=0), color=ORANGE_DARK, lw=2.3, label="Unscaled baseline (0/24)")
     ax1.plot(s6, np.median(lr01_loss, axis=0), color=BLUE_DARK, lw=2.3, label="L0-out LR ×0.1 (23/24)")
-    ax1.axvspan(300, 600, color=GRAY_LIGHT, alpha=0.28, label="Early bifurcation (300–600)")
+    ax1.axvspan(300, 600, color=GRAY_LIGHT, alpha=0.28, label="Observed band rise (300–600)")
     ax1.axhline(0.30, color=SLATE, ls=":", lw=1.0, alpha=0.7)
     ax1.set_xlim(0, 6000)
     ax1.set_ylim(0, 4.4)
@@ -539,7 +539,7 @@ def make_fig_wave3() -> None:
     t_p2 = json.loads((RES / "relay_phase2_r1_600_oos_table.json").read_text())
     cw3 = w3["cells"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 4.65), gridspec_kw={"width_ratios": [1.05, 1.15]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14.0, 4.70), gridspec_kw={"width_ratios": [0.95, 1.32]})
 
     # Panel A: Wave-3 7 cells + 4L baseline reference
     items = [
@@ -549,8 +549,8 @@ def make_fig_wave3() -> None:
         ("MLP0 only\nLR ×0.1", cw3["W3-mlp-lr01"]["bt_all"], ORANGE),
         ("Init ×4 +\nLR ×0.1", cw3["W3-init4-lr01"]["bt_all"], ORANGE),
         ("Init ×0.25 +\nLR ×0.5", cw3["W3-init025-lr05"]["bt_all"], BLUE),
-        ("4L Abs\nbase (7R)", p2["cells"]["D1-abs-24k"]["B_T"], GRAY),
-        ("4L Abs\nL0 LR ×0.1 (0R)", cw3["W3-4l-l0out-lr01"]["bt_all"], BLUE_DARK),
+        ("4L base\n(7R)", p2["cells"]["D1-abs-24k"]["B_T"], GRAY),
+        ("4L L0\nLR .1 (0R)", cw3["W3-4l-l0out-lr01"]["bt_all"], BLUE_DARK),
     ]
     xs = np.arange(len(items))
     vals = [100 * k / 24 for _, k, _ in items]
@@ -567,45 +567,47 @@ def make_fig_wave3() -> None:
     ax1.set_ylabel("Behavioral induction rate (%)")
     ax1.set_title("A. Wave-3 Mechanistic Controls (168 Runs, Seeds 1048–1071)")
 
-    # Panel B: Frozen r1@600 < 1.20 out-of-sample strip plot (Wave 3 2L + Phase 2 d=64 + d=128 + RoPE contrast)
+    # Panel B: Frozen r1@600 < 1.20 strip plot (Wave 3 2L + ALL 3 unseen M1 cells + prior r1_aligned* + RoPE)
     rng = np.random.default_rng(42)
     groups = [
-        ("Early 0–1k\n(23/24)", [r for r in t_w3 if r["cell_id"] == "W3-early-lr01"]),
-        ("Late 1k–12k\n(0/24)", [r for r in t_w3 if r["cell_id"] == "W3-late-lr01"]),
-        ("Attn0 LR\n(17/24)", [r for r in t_w3 if r["cell_id"] == "W3-attn-lr01"]),
-        ("MLP0 LR\n(0/24)", [r for r in t_w3 if r["cell_id"] == "W3-mlp-lr01"]),
-        ("Init4+LR.1\n(0/24)", [r for r in t_w3 if r["cell_id"] == "W3-init4-lr01"]),
-        ("Init.25+LR.5\n(21/24)", [r for r in t_w3 if r["cell_id"] == "W3-init025-lr05"]),
-        ("Attn0 ×0.5\n(11/24)", [r for r in t_p2 if r["cell_id"] == "M1-attn05"]),
-        ("Adam 5e-4*\n(22/48)", [r for r in t_p2 if r["cell_id"].startswith("M2a-")]),
-        ("Width 128*\n(24/48)", [r for r in t_p2 if r["cell_id"].startswith("M2b-")]),
-        ("RoPE + MLP\n(37/48)", [r for r in t_p2 if r["cell_id"].startswith("R1-mlp")]),
+        ("Early\n0–1k", [r for r in t_w3 if r["cell_id"] == "W3-early-lr01"]),
+        ("Late\n1k–12k", [r for r in t_w3 if r["cell_id"] == "W3-late-lr01"]),
+        ("Attn0\nLR .1", [r for r in t_w3 if r["cell_id"] == "W3-attn-lr01"]),
+        ("MLP0\nLR .1", [r for r in t_w3 if r["cell_id"] == "W3-mlp-lr01"]),
+        ("Init4+\nLR .1", [r for r in t_w3 if r["cell_id"] == "W3-init4-lr01"]),
+        ("Init.25+\nLR .5", [r for r in t_w3 if r["cell_id"] == "W3-init025-lr05"]),
+        ("Attn0\n×0.5", [r for r in t_p2 if r["cell_id"] == "M1-attn05"]),
+        ("MLP0\n×0.5", [r for r in t_p2 if r["cell_id"] == "M1-mlp05"]),
+        ("Joint\n×0.25", [r for r in t_p2 if r["cell_id"] == "M1-both025"]),
+        ("Adam\n5e-4*", [r for r in t_p2 if r["cell_id"].startswith("M2a-")]),
+        ("Width\n128*", [r for r in t_p2 if r["cell_id"].startswith("M2b-")]),
+        ("RoPE+\nMLP", [r for r in t_p2 if r["cell_id"].startswith("R1-mlp")]),
     ]
     for gx, (_, rs) in enumerate(groups):
         bt_y = [min(r["r1_step600"], 5.2) for r in rs if r["is_bt"]]
         no_y = [min(r["r1_step600"], 5.2) for r in rs if not r["is_bt"]]
         if bt_y:
             jx = gx + rng.uniform(-0.22, 0.22, size=len(bt_y))
-            ax2.scatter(jx, bt_y, s=19, color=BLUE, alpha=0.80, edgecolors="none",
+            ax2.scatter(jx, bt_y, s=17, color=BLUE, alpha=0.80, edgecolors="none",
                         label="Induction (B_T)" if gx == 0 else None, zorder=4)
         if no_y:
             jx = gx + rng.uniform(-0.22, 0.22, size=len(no_y))
-            ax2.scatter(jx, no_y, s=22, color=ORANGE, marker="x", lw=1.1, alpha=0.85,
+            ax2.scatter(jx, no_y, s=20, color=ORANGE, marker="x", lw=1.05, alpha=0.85,
                         label="Non-induction" if gx == 0 else None, zorder=4)
 
     ax2.axhline(1.20, color=SLATE, ls="--", lw=1.4, label="Frozen threshold r1@600 = 1.20")
     ax2.axvline(5.5, color=GRAY_LIGHT, ls=":", lw=1.0)
-    ax2.axvline(6.5, color=GRAY_LIGHT, ls=":", lw=1.0)
     ax2.axvline(8.5, color=GRAY_LIGHT, ls=":", lw=1.0)
+    ax2.axvline(10.5, color=GRAY_LIGHT, ls=":", lw=1.0)
     ax2.set_yscale("log")
     ax2.set_ylim(0.22, 6.2)
     ax2.set_yticks([0.3, 0.5, 0.8, 1.2, 2.0, 3.5, 5.0])
     ax2.set_yticklabels(["0.3", "0.5", "0.8", "1.2", "2.0", "3.5", "≥5.0"])
     ax2.set_xticks(np.arange(len(groups)))
-    ax2.set_xticklabels([g[0] for g in groups], fontsize=6.4)
+    ax2.set_xticklabels([g[0] for g in groups], fontsize=6.2)
     ax2.set_ylabel("Early Layer-0 write ratio r1 at step 600 (log)")
-    ax2.set_title("B. Frozen r1@600 < 1.20 Predictor (*prior r1_aligned at 600)")
-    ax2.legend(loc="lower left", fontsize=7.2, framealpha=0.95)
+    ax2.set_title("B. Frozen r1@600 < 1.20 Predictor (All 3 Unseen M1 + *Prior r1_aligned)")
+    ax2.legend(loc="lower left", fontsize=7.0, framealpha=0.95)
 
     fig.tight_layout()
     out_p = OUT / "fig5_wave3_and_r1_oos.png"
@@ -639,25 +641,27 @@ def make_fig_relay_mechanism() -> None:
     c_teal = (0.051, 0.580, 0.533)    # #0d9488 (weak 4th head k-2)
     N_POS = 48
 
-    # ---- Panel A: 2-head relay L0 attention (s1048) ----
+    # ---- Panel A: 2-head relay L0 attention (s1048, legend percentages computed directly from data) ----
     ax = axes[0, 0]
     a0_h2 = np.array(hm["examples"]["relay_h2_s1048"]["l0_attn"])
+    p_h2 = [100.0 * float(np.max(a0_h2[h, 20:45, :], axis=-1).mean()) for h in range(2)]
+    d1_h2 = summ["M1_base_h2_relays"]["med_max_l0_d1_mass"]
     img_a = _rgb_overlay([a0_h2[0], a0_h2[1]], [c_blue, c_orange], n=N_POS)
     ax.imshow(img_a, origin="upper", aspect="equal", interpolation="nearest")
     idx = np.arange(1, N_POS)
     ax.plot(idx - 1, idx, color=GRAY, ls="--", lw=0.9, alpha=0.85)
     ax.plot(np.arange(N_POS), np.arange(N_POS), color=GRAY_LIGHT, ls=":", lw=0.7)
-    ax.text(26, 20, "d = 1 line\n(empty: 0.001)", fontsize=6.8, color=SLATE, ha="left",
+    ax.text(24, 19, f"d = 1 empty\n(med max {d1_h2:.3f}\nacross 12 runs)", fontsize=6.5, color=SLATE, ha="left",
             bbox=dict(boxstyle="round,pad=0.2", fc="white", ec=GRAY_LIGHT, alpha=0.88))
     ax.set_xlabel("Key position k")
     ax.set_ylabel("Query position r")
     ax.set_title("A. 2-Head Relay: Layer-0 Attention (s1048)")
     ax.legend(
         handles=[
-            mpatches.Patch(color=c_blue, label="L0.h0: key k(r)−1 (97%)"),
-            mpatches.Patch(color=c_orange, label="L0.h1: val k(r) (94%)"),
+            mpatches.Patch(color=c_blue, label=f"L0.h0: key k(r)−1 (mean peak {p_h2[0]:.0f}%)"),
+            mpatches.Patch(color=c_orange, label=f"L0.h1: val k(r) (mean peak {p_h2[1]:.0f}%)"),
         ],
-        loc="lower left", fontsize=6.6, framealpha=0.94,
+        loc="lower left", fontsize=6.2, framealpha=0.94,
     )
 
     # ---- Panel B: 2-head relay L1 attention (s1048, zoomed repeat queries t=20..42) ----
@@ -700,25 +704,27 @@ def make_fig_relay_mechanism() -> None:
     ax.set_title("C. Causal Layer-0 Head Mean-Ablation")
     ax.legend(loc="upper right", fontsize=6.6, framealpha=0.95)
 
-    # ---- Panel D: 4-head relay L0 attention (s1060) ----
+    # ---- Panel D: 4-head relay L0 attention (s1060, legend percentages computed directly from data) ----
     ax = axes[1, 0]
     a0_h4 = np.array(hm["examples"]["relay_h4_s1060"]["l0_attn"])
+    p_h4 = [100.0 * float(np.max(a0_h4[h, 20:45, :], axis=-1).mean()) for h in range(4)]
+    d1_h4 = summ["M1_base_h4_relays"]["med_max_l0_d1_mass"]
     img_d = _rgb_overlay([a0_h4[2], 0.55 * (a0_h4[0] + a0_h4[3]), a0_h4[1]], [c_blue, c_orange, c_teal], n=N_POS)
     ax.imshow(img_d, origin="upper", aspect="equal", interpolation="nearest")
     ax.plot(idx - 1, idx, color=GRAY, ls="--", lw=0.9, alpha=0.85)
     ax.plot(np.arange(N_POS), np.arange(N_POS), color=GRAY_LIGHT, ls=":", lw=0.7)
-    ax.text(24, 19, "d = 1 empty\n(med max 0.004\nacross 12 runs)", fontsize=6.5, color=SLATE, ha="left",
+    ax.text(24, 19, f"d = 1 empty\n(med max {d1_h4:.3f}\nacross 12 runs)", fontsize=6.5, color=SLATE, ha="left",
             bbox=dict(boxstyle="round,pad=0.2", fc="white", ec=GRAY_LIGHT, alpha=0.88))
     ax.set_xlabel("Key position k")
     ax.set_ylabel("Query position r")
     ax.set_title("D. 4-Head Relay: Layer-0 Attention (s1060)")
     ax.legend(
         handles=[
-            mpatches.Patch(color=c_blue, label="L0.h2: key k(r)−1 (93%)"),
-            mpatches.Patch(color=c_orange, label="L0.h0,h3: val k(r) (89%)"),
-            mpatches.Patch(color=c_teal, label="L0.h1: diffuse k−2 (34%)"),
+            mpatches.Patch(color=c_blue, label=f"L0.h2: key k(r)−1 ({p_h4[2]:.0f}%)"),
+            mpatches.Patch(color=c_orange, label=f"L0.h0,h3: val k(r) ({p_h4[0]:.0f}%, {p_h4[3]:.0f}%)"),
+            mpatches.Patch(color=c_teal, label=f"L0.h1: diffuse k−2 ({p_h4[1]:.0f}%)"),
         ],
-        loc="lower left", fontsize=6.3, framealpha=0.94,
+        loc="lower left", fontsize=6.0, framealpha=0.94,
     )
 
     # ---- Panel E: 4-head relay L1 attention (s1060, primary retrieval head h3) ----
@@ -739,24 +745,32 @@ def make_fig_relay_mechanism() -> None:
     ax.set_title("E. 4-Head Relay: Layer-1 Head h3")
     ax.legend(loc="upper right", fontsize=6.4, framealpha=0.94)
 
-    # ---- Panel F: Causal Post-L0 Residual Activation Patching (Flip-to-B %) ----
+    # ---- Panel F: Causal Post-L0 Residual Activation Patching (incl. fixed j+delta!) ----
     ax = axes[1, 2]
     p_j = [100 * summ[k]["med_patch_j_flipB"] for k in ("LC2_textbook_refs", "M1_base_h2_relays", "M1_base_h4_relays")]
+    p_fix = [100 * summ[k]["med_patch_relay_flipB"] for k in ("LC2_textbook_refs", "M1_base_h2_relays", "M1_base_h4_relays")]
     p_r = [100 * summ[k]["med_patch_rstar_flipB"] for k in ("LC2_textbook_refs", "M1_base_h2_relays", "M1_base_h4_relays")]
     p_s = [100 * summ[k]["med_patch_span_flipB"] for k in ("LC2_textbook_refs", "M1_base_h2_relays", "M1_base_h4_relays")]
-    ax.bar(gx - w, p_j, width=w, color=BLUE, edgecolor=SLATE, lw=0.7, label="Patch ONLY true source j")
-    ax.bar(gx, p_r, width=w, color=ORANGE, edgecolor=SLATE, lw=0.7, label="Patch ONLY 1 relay slot r*(j)")
-    ax.bar(gx + w, p_s, width=w, color=ORANGE_DARK, edgecolor=SLATE, lw=0.7, label="Patch post-j span [j+1..t−1]")
-    for i, (v1, v2, v3) in enumerate(zip(p_j, p_r, p_s)):
-        ax.text(i - w, v1 + 2.0, f"{v1:.1f}%", ha="center", va="bottom", fontsize=6.8, fontweight="bold", color=BLUE_DARK if v1 > 5 else SLATE)
-        ax.text(i, v2 + 2.0, f"{v2:.1f}%", ha="center", va="bottom", fontsize=6.8, fontweight="bold", color=ORANGE_DARK if v2 > 5 else SLATE)
-        ax.text(i + w, v3 + 2.0, f"{v3:.1f}%", ha="center", va="bottom", fontsize=6.8, fontweight="bold", color=ORANGE_DARK if v3 > 5 else SLATE)
+    w4 = 0.20
+    ax.bar(gx - 1.5 * w4, p_j, width=w4, color=BLUE, edgecolor=SLATE, lw=0.65, label="Patch source j (base 0.4%)")
+    ax.bar(gx - 0.5 * w4, p_fix, width=w4, color=ORANGE_LIGHT, edgecolor=SLATE, lw=0.65, label="Patch fixed j + δ")
+    ax.bar(gx + 0.5 * w4, p_r, width=w4, color=ORANGE, edgecolor=SLATE, lw=0.65, label="Patch top L1 slot r*(j)")
+    ax.bar(gx + 1.5 * w4, p_s, width=w4, color=ORANGE_DARK, edgecolor=SLATE, lw=0.65, label="Patch span [j+1..t−1]")
+    for i, (v1, v2, v3, v4) in enumerate(zip(p_j, p_fix, p_r, p_s)):
+        for off, val, col in [
+            (-1.5 * w4, v1, BLUE_DARK if v1 > 5 else SLATE),
+            (-0.5 * w4, v2, ORANGE_DARK if v2 > 5 else SLATE),
+            (0.5 * w4, v3, ORANGE_DARK if v3 > 5 else SLATE),
+            (1.5 * w4, v4, ORANGE_DARK if v4 > 5 else SLATE),
+        ]:
+            ax.text(i + off, val + 2.0, f"{val:.1f}%" if (val < 10 or val > 98) else f"{val:.0f}%",
+                    ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=col)
     ax.set_xticks(gx)
     ax.set_xticklabels(grps, fontsize=7.5)
-    ax.set_ylim(0, 124)
-    ax.set_ylabel("Causal interchange flip to Target B (%)")
-    ax.set_title("F. Causal Post-L0 Activation Patching")
-    ax.legend(loc="upper center", fontsize=6.4, framealpha=0.95)
+    ax.set_ylim(0, 128)
+    ax.set_ylabel("Interchange flip to Target B (%)")
+    ax.set_title("F. Post-L0 Activation Patching (t = 20–54)")
+    ax.legend(loc="upper center", ncol=2, fontsize=5.8, framealpha=0.95)
 
     fig.tight_layout()
     out_p = OUT / "fig_relay_mechanism_causal.png"

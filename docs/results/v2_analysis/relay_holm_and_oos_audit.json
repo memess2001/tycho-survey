@@ -1,7 +1,8 @@
 {
   "n_tests_in_family": 46,
   "n_sig_raw_005": 29,
-  "n_sig_holm_005": 25,
+  "n_sig_holm_005": 24,
+  "family_disclosure": "Uses strictly self-registered Phase-2 cohort for RoPE head-count test (4/12 vs 10/12, p=0.0361). Two tests (W4_early_0_1000_vs_0_300, W4_glob_lr01_vs_base_Relay) were added post hoc at Wave-4 result time while Wave-4 spec contrast W4_win_300_600_vs_600_1000 (p=1.0) was omitted from the 46-test table; including it (47 tests) leaves the same 24 surviving tests, with the two borderline p_holm=0.0449 tests sensitive to family edits.",
   "holm_tests": [
     {
       "id": "P2_M1_mlp05_vs_base",
@@ -135,7 +136,7 @@
       "n01": 10,
       "n10": 1,
       "p_raw": 0.01171875,
-      "p_holm": 0.22265625,
+      "p_holm": 0.234375,
       "sig_raw_005": true,
       "sig_holm_005": false
     },
@@ -152,7 +153,7 @@
       "n01": 8,
       "n10": 0,
       "p_raw": 0.0078125,
-      "p_holm": 0.15625,
+      "p_holm": 0.1640625,
       "sig_raw_005": true,
       "sig_holm_005": false
     },
@@ -169,7 +170,7 @@
       "n01": 10,
       "n10": 0,
       "p_raw": 0.001953125,
-      "p_holm": 0.044921875,
+      "p_holm": 0.046875,
       "sig_raw_005": true,
       "sig_holm_005": true
     },
@@ -526,7 +527,7 @@
       "n01": 0,
       "n10": 7,
       "p_raw": 0.015625,
-      "p_holm": 0.28125,
+      "p_holm": 0.296875,
       "sig_raw_005": true,
       "sig_holm_005": false
     },
@@ -560,24 +561,24 @@
       "n01": 21,
       "n10": 5,
       "p_raw": 0.002493917942047119,
-      "p_holm": 0.0523722767829895,
+      "p_holm": 0.05486619472503662,
       "sig_raw_005": true,
       "sig_holm_005": false
     },
     {
-      "id": "P2_RoPE_headcount_4h_vs_2h_pooled",
+      "id": "P2_RoPE_headcount_4h_vs_2h_registered",
       "group": "Phase2",
       "metric": "B_T(Fisher)",
-      "a": "RoPE_2h(8/24)",
-      "b": "RoPE_4h(20/24)",
-      "n": 48,
-      "a_pos": 8,
-      "b_pos": 20,
-      "delta": 12,
-      "p_raw": 0.001022224234828202,
-      "p_holm": 0.024533381635876848,
+      "a": "R1-mlp-2e3-base_2h(4/12)",
+      "b": "R1-mlp-2e3-base_4h(10/12)",
+      "n": 24,
+      "a_pos": 4,
+      "b_pos": 10,
+      "delta": 6,
+      "p_raw": 0.03607484183604792,
+      "p_holm": 0.6493471530488626,
       "sig_raw_005": true,
-      "sig_holm_005": true
+      "sig_holm_005": false
     },
     {
       "id": "W4_base_48k_vs_12k",
@@ -643,6 +644,7 @@
       "n01": 0,
       "n10": 24,
       "p_raw": 1.1920928955078125e-07,
+      "post_hoc_family_addition": true,
       "p_holm": 5.4836273193359375e-06,
       "sig_raw_005": true,
       "sig_holm_005": true
@@ -779,11 +781,206 @@
       "n01": 10,
       "n10": 0,
       "p_raw": 0.001953125,
-      "p_holm": 0.044921875,
+      "post_hoc_family_addition": true,
+      "p_holm": 0.046875,
       "sig_raw_005": true,
       "sig_holm_005": true
     }
   ],
+  "extra_diagnostics": {
+    "W4_l1_lr4_vs_LC2_l0out_lr025_matched_4to1": {
+      "id": "W4_l1_lr4_vs_LC2_l0out_lr025",
+      "group": "Wave4_extra",
+      "metric": "B_T",
+      "a": "W4-l1-lr4",
+      "b": "LC2-l0out-lr025",
+      "n": 24,
+      "a_pos": 4,
+      "b_pos": 19,
+      "delta": 15,
+      "n01": 15,
+      "n10": 0,
+      "p_raw": 6.103515625e-05
+    },
+    "W4_l1_lr4_vs_base_Relay": {
+      "id": "W4_l1_lr4_vs_base_Relay",
+      "group": "Wave4_extra",
+      "metric": "Relay(R)",
+      "a": "M1-base",
+      "b": "W4-l1-lr4",
+      "n": 24,
+      "a_pos": 24,
+      "b_pos": 8,
+      "delta": -16,
+      "n01": 0,
+      "n10": 16,
+      "p_raw": 3.0517578125e-05
+    },
+    "W4_l1_lr4_stable15_summary": {
+      "n_stable": 15,
+      "W4_l1_lr4_bt": 4,
+      "LC2_l0out_lr025_bt": 13,
+      "LC2_l0out_lr01_bt": 15
+    },
+    "W4_r1_600_failure_diagnostics": {
+      "min_r1_600_across_3novel": 1.2208,
+      "n_below_1_20_across_3novel": 0,
+      "pooled_0_300_and_300_600_auc": 0.4615,
+      "n_paired_seeds_300_600_lower_r1_than_0_300": 19
+    }
+  },
+  "threshold_sensitivity_waves1_to_4": {
+    "LC1-glob-init01": {
+      "n": 24,
+      "min_bt": 0,
+      "max_bt": 0,
+      "at_030_090": 0
+    },
+    "LC1-glob-init025": {
+      "n": 24,
+      "min_bt": 0,
+      "max_bt": 1,
+      "at_030_090": 0
+    },
+    "LC1-glob-init025-48k": {
+      "n": 24,
+      "min_bt": 3,
+      "max_bt": 4,
+      "at_030_090": 4
+    },
+    "LC1-glob-init05": {
+      "n": 24,
+      "min_bt": 0,
+      "max_bt": 0,
+      "at_030_090": 0
+    },
+    "LC1-l0-init01": {
+      "n": 24,
+      "min_bt": 1,
+      "max_bt": 1,
+      "at_030_090": 1
+    },
+    "LC1-l0-init025": {
+      "n": 24,
+      "min_bt": 4,
+      "max_bt": 4,
+      "at_030_090": 4
+    },
+    "LC1-l0-init05": {
+      "n": 24,
+      "min_bt": 2,
+      "max_bt": 2,
+      "at_030_090": 2
+    },
+    "LC2-l0all-lr01": {
+      "n": 24,
+      "min_bt": 1,
+      "max_bt": 24,
+      "at_030_090": 15
+    },
+    "LC2-l0out-lr01": {
+      "n": 24,
+      "min_bt": 23,
+      "max_bt": 23,
+      "at_030_090": 23
+    },
+    "LC2-l0out-lr025": {
+      "n": 24,
+      "min_bt": 19,
+      "max_bt": 19,
+      "at_030_090": 19
+    },
+    "LC2-l0out-lr05": {
+      "n": 24,
+      "min_bt": 1,
+      "max_bt": 1,
+      "at_030_090": 1
+    },
+    "LC3-l1-both05": {
+      "n": 24,
+      "min_bt": 0,
+      "max_bt": 0,
+      "at_030_090": 0
+    },
+    "W3-4l-l0out-lr01": {
+      "n": 24,
+      "min_bt": 20,
+      "max_bt": 21,
+      "at_030_090": 20
+    },
+    "W3-attn-lr01": {
+      "n": 24,
+      "min_bt": 17,
+      "max_bt": 17,
+      "at_030_090": 17
+    },
+    "W3-early-lr01": {
+      "n": 24,
+      "min_bt": 23,
+      "max_bt": 23,
+      "at_030_090": 23
+    },
+    "W3-init025-lr05": {
+      "n": 24,
+      "min_bt": 21,
+      "max_bt": 21,
+      "at_030_090": 21
+    },
+    "W3-init4-lr01": {
+      "n": 24,
+      "min_bt": 0,
+      "max_bt": 0,
+      "at_030_090": 0
+    },
+    "W3-late-lr01": {
+      "n": 24,
+      "min_bt": 0,
+      "max_bt": 0,
+      "at_030_090": 0
+    },
+    "W3-mlp-lr01": {
+      "n": 24,
+      "min_bt": 0,
+      "max_bt": 0,
+      "at_030_090": 0
+    },
+    "W4-base-48k": {
+      "n": 24,
+      "min_bt": 1,
+      "max_bt": 1,
+      "at_030_090": 1
+    },
+    "W4-glob-lr01": {
+      "n": 24,
+      "min_bt": 0,
+      "max_bt": 22,
+      "at_030_090": 4
+    },
+    "W4-l1-lr4": {
+      "n": 24,
+      "min_bt": 4,
+      "max_bt": 5,
+      "at_030_090": 4
+    },
+    "W4-win-0-300": {
+      "n": 24,
+      "min_bt": 13,
+      "max_bt": 13,
+      "at_030_090": 13
+    },
+    "W4-win-300-600": {
+      "n": 24,
+      "min_bt": 0,
+      "max_bt": 0,
+      "at_030_090": 0
+    },
+    "W4-win-600-1000": {
+      "n": 24,
+      "min_bt": 0,
+      "max_bt": 0,
+      "at_030_090": 0
+    }
+  },
   "oos_baselines": {
     "wave3_2l_all6": {
       "n": 144,

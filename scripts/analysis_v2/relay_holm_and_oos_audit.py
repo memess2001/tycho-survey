@@ -225,25 +225,25 @@ def main() -> None:
     b_b = [is_bt(p1_runs["A1-2"][k]) for k in k48_p1]
     tests.append({"id": "P1_batch_A1_2_vs_A1_6", "group": "Phase1", "metric": "B_T", "a": "A1-6", "b": "A1-2", **mcnemar_exact(a_b, b_b)})
     tests.append({
-        "id": "P2_RoPE_headcount_4h_vs_2h_pooled",
+        "id": "P2_RoPE_headcount_4h_vs_2h_registered",
         "group": "Phase2",
         "metric": "B_T(Fisher)",
-        "a": "RoPE_2h(8/24)",
-        "b": "RoPE_4h(20/24)",
-        "n": 48,
-        "a_pos": 8,
-        "b_pos": 20,
-        "delta": 12,
-        "p_raw": fisher_2x2_exact(8, 24, 20, 24),
+        "a": "R1-mlp-2e3-base_2h(4/12)",
+        "b": "R1-mlp-2e3-base_4h(10/12)",
+        "n": 24,
+        "a_pos": 4,
+        "b_pos": 10,
+        "delta": 6,
+        "p_raw": fisher_2x2_exact(4, 12, 10, 12),
     })
 
-    # Include Wave 4 if present
+    # Include Wave 4 if present (explicitly tagging post-hoc additions vs Wave-4 spec contrasts)
     if "W4-base-48k" in cells:
         tests.extend([
             pair_bt("W4_base_48k_vs_12k", "Wave4", "M1-base", "W4-base-48k"),
             pair_bt("W4_l0lr01_vs_base_48k", "Wave4", "W4-base-48k", "LC2-l0out-lr01"),
             pair_bt("W4_glob_lr01_vs_base_BT", "Wave4", "M1-base", "W4-glob-lr01"),
-            pair_relay("W4_glob_lr01_vs_base_Relay", "Wave4", "M1-base", "W4-glob-lr01"),
+            {**pair_relay("W4_glob_lr01_vs_base_Relay", "Wave4", "M1-base", "W4-glob-lr01"), "post_hoc_family_addition": True},
             pair_bt("W4_glob_lr01_vs_l0lr01", "Wave4", "W4-glob-lr01", "LC2-l0out-lr01"),
             pair_bt("W4_l1_lr4_vs_base", "Wave4", "M1-base", "W4-l1-lr4"),
             pair_bt("W4_l1_lr4_vs_l0lr01", "Wave4", "W4-l1-lr4", "LC2-l0out-lr01"),
@@ -251,17 +251,67 @@ def main() -> None:
             pair_bt("W4_win_300_600_vs_base", "Wave4", "M1-base", "W4-win-300-600"),
             pair_bt("W4_win_600_1000_vs_base", "Wave4", "M1-base", "W4-win-600-1000"),
             pair_bt("W4_win_0_300_vs_300_600", "Wave4", "W4-win-300-600", "W4-win-0-300"),
-            pair_bt("W4_early_0_1000_vs_0_300", "Wave4", "W4-win-0-300", "W3-early-lr01"),
+            {**pair_bt("W4_early_0_1000_vs_0_300", "Wave4", "W4-win-0-300", "W3-early-lr01"), "post_hoc_family_addition": True},
         ])
 
     holm = holm_bonferroni(tests, alpha=0.05)
     oos = compute_oos_baselines()
 
+    # Additional post-hoc diagnostic contrasts requested in d0ec9e8 (reported outside the 46-test family for transparency)
+    extra_contrasts: dict[str, Any] = {}
+    if "W4-l1-lr4" in cells and "LC2-l0out-lr025" in cells:
+        extra_contrasts["W4_l1_lr4_vs_LC2_l0out_lr025_matched_4to1"] = pair_bt(
+            "W4_l1_lr4_vs_LC2_l0out_lr025", "Wave4_extra", "W4-l1-lr4", "LC2-l0out-lr025"
+        )
+        extra_contrasts["W4_l1_lr4_vs_base_Relay"] = pair_relay(
+            "W4_l1_lr4_vs_base_Relay", "Wave4_extra", "M1-base", "W4-l1-lr4"
+        )
+        stable_keys = [k for k in keys24 if cells["W4-l1-lr4"][k].get("cat") != "U"]
+        extra_contrasts["W4_l1_lr4_stable15_summary"] = {
+            "n_stable": len(stable_keys),
+            "W4_l1_lr4_bt": sum(is_bt(cells["W4-l1-lr4"][k]) for k in stable_keys),
+            "LC2_l0out_lr025_bt": sum(is_bt(cells["LC2-l0out-lr025"][k]) for k in stable_keys),
+            "LC2_l0out_lr01_bt": sum(is_bt(cells["LC2-l0out-lr01"][k]) for k in stable_keys),
+        }
+        # Exact W4 0-300 vs 300-600 r1@600 diagnostics
+        w0 = cells["W4-win-0-300"]
+        w3_win = cells["W4-win-300-600"]
+        r0 = [w0[k]["r1_step600"] for k in keys24]
+        r3 = [w3_win[k]["r1_step600"] for k in keys24]
+        pos_03 = [w0[k]["r1_step600"] for k in keys24 if is_bt(w0[k])]
+        neg_03 = [w0[k]["r1_step600"] for k in keys24 if not is_bt(w0[k])] + r3
+        auc_03 = sum(1.0 if x < y else (0.5 if x == y else 0.0) for x in pos_03 for y in neg_03) / (len(pos_03) * len(neg_03))
+        nov3_r1 = [cells[c][k]["r1_step600"] for c in ("W4-l1-lr4", "W4-win-0-300", "W4-win-300-600") for k in keys24]
+        extra_contrasts["W4_r1_600_failure_diagnostics"] = {
+            "min_r1_600_across_3novel": round(min(nov3_r1), 4),
+            "n_below_1_20_across_3novel": sum(x < 1.20 for x in nov3_r1),
+            "pooled_0_300_and_300_600_auc": round(auc_03, 4),
+            "n_paired_seeds_300_600_lower_r1_than_0_300": sum(a < b for a, b in zip(r3, r0)),
+        }
+
+    # 12-combination threshold sensitivity scan across all Wave 1-4 cells
+    losses_th = (0.25, 0.30, 0.35, 0.50)
+    decoys_th = (0.85, 0.90, 0.95)
+    thresh_scan: dict[str, Any] = {}
+    for cid in sorted(cells):
+        if cid.startswith(("LC", "W3-", "W4-")):
+            rs = list(cells[cid].values())
+            cnts = [sum(float(r["loss_rep"]) < lt and float(r["deep_decoy_over_clean"]) >= dt for r in rs) for lt in losses_th for dt in decoys_th]
+            thresh_scan[cid] = {"n": len(rs), "min_bt": min(cnts), "max_bt": max(cnts), "at_030_090": cnts[4]}
+
     payload = {
         "n_tests_in_family": len(holm),
         "n_sig_raw_005": sum(t["sig_raw_005"] for t in holm),
         "n_sig_holm_005": sum(t["sig_holm_005"] for t in holm),
+        "family_disclosure": (
+            "Uses strictly self-registered Phase-2 cohort for RoPE head-count test (4/12 vs 10/12, p=0.0361). "
+            "Two tests (W4_early_0_1000_vs_0_300, W4_glob_lr01_vs_base_Relay) were added post hoc at Wave-4 result time "
+            "while Wave-4 spec contrast W4_win_300_600_vs_600_1000 (p=1.0) was omitted from the 46-test table; "
+            "including it (47 tests) leaves the same 24 surviving tests, with the two borderline p_holm=0.0449 tests sensitive to family edits."
+        ),
         "holm_tests": holm,
+        "extra_diagnostics": extra_contrasts,
+        "threshold_sensitivity_waves1_to_4": thresh_scan,
         "oos_baselines": oos,
     }
     out_path = RES / "relay_holm_and_oos_audit.json"
