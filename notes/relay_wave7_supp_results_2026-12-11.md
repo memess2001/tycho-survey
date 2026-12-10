@@ -1,16 +1,17 @@
-# Wave 7 Supplement (`S1–S4` + 24-Seed Layer-1 Band Accounting) Results & Scorecard
+# Wave 7 Supplement (`S1–S5` + 24-Seed Layer-1 Band Accounting) Results & Scorecard
 
 - **Date:** 2026-12-11
 - **Branch:** `v3-roadmap`
-- **Pre-registered spec & Antigravity predictions:** [`docs/results/relay_lit_controls_wave7_supp_spec.md`](../docs/results/relay_lit_controls_wave7_supp_spec.md) (`732d321`, committed prior to execution on `s82`)
-- **Advisor Claude pre-run predictions:** `notes/relay_wave7_followup_predictions_2026-12-10.md` (`f48b714`, branch `claude/lucid-archimedes-av5rk7`)
-- **Runner:** `scripts/analysis_v2/relay_lit_controls_wave7_supp.py` (`264` full runs across 11 cells + `120` 800-step Layer-1 band accounting replays across 5 cohorts)
+- **Pre-registered specs & Antigravity predictions:**
+  - `S1–S4`: [`docs/results/relay_lit_controls_wave7_supp_spec.md`](../docs/results/relay_lit_controls_wave7_supp_spec.md) (`732d321`)
+  - `S5`: [`docs/results/relay_lit_controls_wave7_s5_spec.md`](../docs/results/relay_lit_controls_wave7_s5_spec.md) (`40484fb`)
+- **Advisor Claude pre-run predictions:** `notes/relay_wave7_followup_predictions_2026-12-10.md` (`f48b714` for `S1–S4`, `8410d21` for `S5`, branch `claude/lucid-archimedes-av5rk7`)
+- **Runners:**
+  - `scripts/analysis_v2/relay_lit_controls_wave7_supp.py` (`264` full runs across 11 cells + `120` 800-step Layer-1 band accounting replays across 5 cohorts)
+  - `scripts/analysis_v2/relay_lit_controls_wave7_s5.py` (`96` full 4L 24k runs across 2 cells on 48 fresh seeds `1072–1119`)
 - **Result artifacts:**
-  - `docs/results/v2_analysis/relay_lit_controls_wave7_supp_results.json`
-  - `docs/results/v2_analysis/relay_lit_controls_wave7_supp_r1_600_table.json`
-  - `docs/results/v2_analysis/relay_lit_controls_wave7_supp_l1_accounting.json`
-  - `docs/results/v2_analysis/relay_lit_controls_wave7_supp_early_curves_summary.json`
-- **Status of `S5` (4L 24k fresh 48 seeds `1072–1119`):** Queued automatically after `S1–S4` completed at `00:16 JST` and currently finishing its final tail (`84/96` `.npz` complete as of `01:35 JST`); will be committed separately upon completion.
+  - `docs/results/v2_analysis/relay_lit_controls_wave7_supp_{results,r1_600_table,l1_accounting,early_curves_summary}.json`
+  - `docs/results/v2_analysis/relay_lit_controls_wave7_s5_{results,r1_600_table,early_curves_summary}.json`
 
 ---
 
@@ -161,3 +162,49 @@ Key takeaways at `n = 24`:
 | `S3` `prep067` (`22%`) | `R 1/24`, `U_solo 19`, `U_unst 4`, `B_T 0` | `R 10–20`, `U 4–12`, `B_T 0` | **Miss** (density strongly drives `U_solo`) | `R ≥ 14`, `U_solo ≤ 8` | **Miss** (falsified pure-width branch) |
 | `S4` `rope-1e3-blocked` | `B_T 24/24`, `R 0/24` | `B_T 19–23`, `R 1–4` | **Miss** (stronger than expected: `24/24`!) | `B_T ≥ 20`, `R ≤ 3` | **Hit** |
 | `L1-Acct` (5 × 24) | `clo 0.996–1.038`; `LC2` `24/24` & `24/24`; `stopL1` `0/24`; `A16` `24/24` & `23/24`; `r24-32` `21/24` & `13/24` | `clo 0.95–1.05`; all `≥ 20/24` | **Partial** (all hit except `r24-32` `via_l0_to_l1` `13/24`) | 8-seed pattern holds at `n = 24` | **Hit** |
+
+---
+
+## 6. `S5`: 4-Layer Direct-Path Blocking Replication on 48 Fresh Seeds (`1072–1119`, 24k Steps)
+
+### 6.1 Integrity & Summary Table
+
+Pre-run checks on exploratory seed 300 passed locally and on `s82` (`IC_S5_1_4L_base_vs_D1_at10 = 0.0`, `IC_S5_2_4L_blocked_vs_W76_at10 = 0.0`).
+
+| Cell ID (`n = 48` fresh) | `B_T` (`2h / 4h`) | `T_beh / R / M / U` | `R` (`2h / 4h`) | Med Loss | Med Decoy | `thresh12` | `r1@600` | `band_l0@600` | `band_l1@600` | `L0dom@600` |
+|---|---|---|---|---:|---:|---|---:|---:|---:|---:|
+| `W7S-S5-4L-base` | **23/48** (`7 / 16`) | `23 / 15 / 8 / 2` | **15/48** (`10 / 5`) | 0.302 | 0.963 | `[20, 29]` | 2.180 | 0.691 | 0.396 | 37/48 |
+| `W7S-S5-4L-blocked` | **41/48** (`21 / 20`) | `41 / 1 / 5 / 1` | **1/48** (`0 / 1`) | 0.156 | 0.977 | `[40, 45]` | 2.056 | 0.494 | 0.490 | 21/48 |
+
+### 6.2 Primary Fresh `n = 48` Paired Tests (Strictly Separate from Exploratory Pooled `n = 72`)
+
+| Contrast | Cohort | `Δ` | `n01 / n10` | `p_raw` | `p_holm` (2-test `S5`) | `p_holm` (10-test `S1–S5`) |
+|---|---|---:|---|---:|---:|---:|
+| **`S5_fresh48_4L_blocked_vs_base_bt`** (`23 → 41`) | **Primary fresh `n = 48`** | **+18** | `21 / 3` | **`2.77e-4`** | **`5.54e-4`** | **`2.22e-3`** |
+| **`S5_fresh48_4L_blocked_vs_base_relay`** (`15 → 1`) | **Primary fresh `n = 48`** | **−14** | `1 / 15` | **`5.19e-4`** | **`5.54e-4`** | **`3.63e-3`** |
+| *Subgroup `2h` `B_T` (`7 → 21`)* | *Exploratory `n = 24`* | *+14* | *`14 / 0`* | *`1.22e-4`* | — | — |
+| *Subgroup `2h` `R` (`10 → 0`)* | *Exploratory `n = 24`* | *−10* | *`0 / 10`* | *`1.95e-3`* | — | — |
+| *Subgroup `4h` `B_T` (`16 → 20`)* | *Exploratory `n = 24`* | *+4* | *`7 / 3`* | *`0.344`* | — | — |
+| *Subgroup `4h` `R` (`5 → 1`)* | *Exploratory `n = 24`* | *−4* | *`1 / 5`* | *`0.219`* | — | — |
+| *Pooled `n = 72` `B_T` (`37 → 59`)* | *Exploratory pooled `1048–1119`* | *+22* | *`29 / 7`* | *`3.13e-4`* | — | — |
+| *Pooled `n = 72` `R` (`22 → 3`)* | *Exploratory pooled `1048–1119`* | *−19* | *`3 / 22`* | *`1.57e-4`* | — | — |
+
+### 6.3 Seed-by-Seed Mechanism & Remaining Non-`T_beh` Blocked Runs
+
+- **Transition matrix (`base → blocked`, `n = 48`):** `T_beh → T_beh: 20`, `R → T_beh: 14`, `M → T_beh: 5`, `U → T_beh: 2`, `M → M: 2`, `T_beh → M: 2`, `R → M: 1`, `M → U: 1`, `T_beh → R: 1`.
+- **All 15/15 baseline relays were eliminated** (`14 → T_beh`, `1 → M` on `h4_s1108` with `loss = 0.369`, `decoy = 0.955`, `d = 0`, `best_src = 0.947`).
+- **All 5 `M` runs under `W7S-S5-4L-blocked`** (`h2_s1084, h2_s1087, h4_s1108, h4_s1112, h4_s1114`) are slow-converging textbook heads (`d = 0`, `best_src = 0.929–0.953`, `decoy = 0.952–0.972`, `loss = 0.301–0.510`), explaining `thresh12_range = [40, 45]`.
+- The sole `R` under `W7S-S5-4L-blocked` (`h4_s1119`) is a minor `δ = +1` head (`loss = 0.615`, `decoy = 0.921`); **0/48** blocked runs formed a `δ ≥ 10` long-offset relay.
+- Early Layer-0 band capture collapsed from **`band_l0@600 = 0.691`** (`37/48` L0-dominant) on `W7S-S5-4L-base` to **`0.494`** (near the `0.48` uniform baseline, `21/48` L0-dominant) on `W7S-S5-4L-blocked`, confirming that the Layer-0 direct-path mechanism generalizes cleanly from 2 layers to 4 layers.
+
+### 6.4 `S5` Pre-Registered Prediction Scorecard (`40484fb` & `8410d21`)
+
+| Readout (Fresh `n = 48`) | Observed | Antigravity (`40484fb`) | Verdict | Advisor Claude (`8410d21`) | Verdict |
+|---|---|---|---|---|---|
+| `4L-base` relays (`R`) | **`15/48`** | `10–19/48` | **Hit** | `10–18/48` | **Hit** |
+| `4L-blocked` relays (`R`) | **`1/48`** | `1–7/48` | **Hit** | `≤ 5/48` | **Hit** |
+| Paired McNemar on `R` | **`p = 5.19e-4`** | `p < 0.05` | **Hit** | `p < 0.05` | **Hit** |
+| `4L-base` `B_T` | **`23/48`** | `24–33/48` | **Near-miss** (1 low) | `24–32/48` | **Near-miss** (1 low) |
+| `4L-blocked` `B_T` | **`41/48`** | `31–41/48` | **Hit** | `32–42/48` | **Hit** |
+| Paired McNemar on `B_T` | **`p = 2.77e-4`** | Borderline (`0.03–0.25`) | **Stronger than predicted** | `0.05–0.30` (not nec. sig) | **Stronger than predicted** |
+| Falsification bar (`R ≥ 10`) | `1/48` | Passed cleanly | **Confirmed** | Passed cleanly | **Confirmed** |
