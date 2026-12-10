@@ -763,6 +763,39 @@ def run_closed_accounting_one(args: tuple[dict[str, Any], int, int]) -> dict[str
             **parts,
         }
 
+    # Per-25-step subtotals (allows exact custom rising-period windows for A1-6, M2b, RoPE, etc.)
+    per25_steps = list(range(0, steps, 25))
+    per25: dict[str, list[float]] = {k: [] for k in keys}
+    per25["actual"] = []
+    per25["first_order_total"] = []
+    per25["direct_all"] = []
+    per25["via_l1_through_l0"] = []
+    per25["l1_direct_emb"] = []
+    per25["id_and_wd"] = []
+    per25["pos_total"] = []
+    per25["att_total"] = []
+    for lo in per25_steps:
+        hi = min(lo + 25, steps)
+        p_bin = {k: float(per_step[k][lo:hi].sum()) for k in keys}
+        tot_bin = sum(p_bin.values())
+        act_bin = float(band_series[hi] - band_series[lo])
+        dir_bin = p_bin["att/l0_direct"] + sum(p_bin[f"{e}/l0_direct"] for e in emb_tags)
+        via_bin = p_bin["att/via_l1"] + sum(p_bin[f"{e}/l0_then_l1"] for e in emb_tags)
+        l1e_bin = sum(p_bin[f"{e}/l1_only"] for e in emb_tags)
+        idw_bin = sum(p_bin[f"{e}/identity"] + p_bin[f"{e}/wd"] for e in emb_tags) + p_bin["att/wd"]
+        pos_bin = (sum(p_bin[f"pos/{p}"] for p in PATHS_EMB) + p_bin["pos/wd"]) if "pos" in emb_tags else 0.0
+        att_bin = p_bin["att/l0_direct"] + p_bin["att/via_l1"] + p_bin["att/wd"]
+        for k in keys:
+            per25[k].append(round(p_bin[k], 6))
+        per25["actual"].append(round(act_bin, 6))
+        per25["first_order_total"].append(round(tot_bin, 6))
+        per25["direct_all"].append(round(dir_bin, 6))
+        per25["via_l1_through_l0"].append(round(via_bin, 6))
+        per25["l1_direct_emb"].append(round(l1e_bin, 6))
+        per25["id_and_wd"].append(round(idw_bin, 6))
+        per25["pos_total"].append(round(pos_bin, 6))
+        per25["att_total"].append(round(att_bin, 6))
+
     p400 = next((p for p in probes if p["step"] == 400), None)
     p600 = next((p for p in probes if p["step"] == 600), None)
     return {
@@ -772,6 +805,8 @@ def run_closed_accounting_one(args: tuple[dict[str, Any], int, int]) -> dict[str
         "steps": steps,
         "max_split_err": max_split_err,
         "windows": windows,
+        "per25_bins": per25_steps,
+        "per25": per25,
         "probe_400": p400,
         "probe_600": p600,
         "probes_every25": probes,
@@ -1132,12 +1167,14 @@ def _extract_w7_metrics(npz_path: Path) -> tuple[dict[str, Any], dict[str, Any]]
 
         b0_600 = _val("stat_band_l0", 600)
         b1_600 = _val("stat_band_l1", 600)
+        b0_1000 = _val("stat_band_l0", 1000)
         summary = {
             "r1_step300": _val("stat_r1", 300),
             "r1_step600": _val("stat_r1", 600),
             "r1_step1000": _val("stat_r1", 1000),
             "band_l0_step400": _val("stat_band_l0", 400),
             "band_l0_step600": b0_600,
+            "band_l0_step1000": b0_1000,
             "band_l1_step600": b1_600,
             "l0_band_dom_step600": (bool(b0_600 > b1_600) if (b0_600 is not None and b1_600 is not None) else None),
             "l1_self_attn_step600": _val("stat_l1_self_attn", 600),
@@ -1226,10 +1263,20 @@ def _summarize_closed_accounting(ca_by_cohort: dict[str, list[dict[str, Any]]]) 
             }
         p400s = [r["probe_400"] for r in runs if r.get("probe_400")]
         p600s = [r["probe_600"] for r in runs if r.get("probe_600")]
+        per25_bins = runs[0].get("per25_bins", []) if runs else []
+        per25_med: dict[str, list[float]] = {}
+        if per25_bins and "per25" in runs[0]:
+            for pk in runs[0]["per25"]:
+                arr = np.asarray([r["per25"][pk] for r in runs], dtype=np.float64)
+                per25_med[pk] = [round(float(v), 6) for v in np.median(arr, axis=0)]
+        p25_compact_keys = ("actual", "first_order_total", "direct_all", "via_l1_through_l0",
+                            "l1_direct_emb", "id_and_wd", "pos_total", "att_total")
         out[cname] = {
             "n_seeds": len(runs),
             "max_split_err": max(r["max_split_err"] for r in runs),
             "windows": wsum,
+            "per25_bins": per25_bins,
+            "per25_med": per25_med,
             "step400_med_nll_gain_l0_direct": float(np.median([p["nll_gain_l0_direct"] for p in p400s])) if p400s else None,
             "step400_med_nll_gain_l1": float(np.median([p["nll_gain_l1"] for p in p400s])) if p400s else None,
             "step600_med_band_l0": float(np.median([p["band_l0"] for p in p600s])) if p600s else None,
@@ -1247,6 +1294,7 @@ def _summarize_closed_accounting(ca_by_cohort: dict[str, list[dict[str, Any]]]) 
                     "s400_l0_gain": r["probe_400"]["nll_gain_l0_direct"] if r.get("probe_400") else None,
                     "s400_l1_gain": r["probe_400"]["nll_gain_l1"] if r.get("probe_400") else None,
                     "s600_band_l0": r["probe_600"]["band_l0"] if r.get("probe_600") else None,
+                    **({"per25": {pk: r["per25"][pk] for pk in p25_compact_keys if pk in r["per25"]}} if "per25" in r else {}),
                 }
                 for r in runs
             ],
@@ -1258,6 +1306,10 @@ def _check_w7_prefixes(cache_dir: Path) -> dict[str, Any]:
     w5_dir = REPO / "work" / "relay_lit_controls_wave5"
     w6_dir = REPO / "work" / "relay_lit_controls_wave6"
     specs = [
+        ("W7-3-M1-det-blk_vs_W5-direct-detach_at975", "W7-3-M1-det-blk", w5_dir, "W5-direct-detach", 975),
+        ("W7-3-M1-blk-std_vs_W5-direct-blocked_at975", "W7-3-M1-blk-std", w5_dir, "W5-direct-blocked", 975),
+        ("W7-3-M1-blk-det_vs_W5-direct-blocked_at975", "W7-3-M1-blk-det", w5_dir, "W5-direct-blocked", 975),
+        ("W7-3-M2b-blk-std_vs_W6-1D-M2b-blocked_at975", "W7-3-M2b-blk-std", w6_dir, "W6-1D-M2b-blocked", 975),
         ("W7-3-M1-det-blk_vs_W5-direct-detach_at1000", "W7-3-M1-det-blk", w5_dir, "W5-direct-detach", 1000),
         ("W7-3-M1-blk-std_vs_W5-direct-blocked_at1000", "W7-3-M1-blk-std", w5_dir, "W5-direct-blocked", 1000),
         ("W7-3-M1-blk-det_vs_W5-direct-blocked_at1000", "W7-3-M1-blk-det", w5_dir, "W5-direct-blocked", 1000),
@@ -1379,6 +1431,7 @@ def analyze_and_save(cache_dir: Path, ic: dict[str, Any], ca_by_cohort: dict[str
                 "relay_delta": int(r["relay_delta"]), "loss_rep": float(r["loss_rep"]),
                 "deep_decoy_over_clean": float(r["deep_decoy_over_clean"]),
                 "r1_step600": r["r1_step600"], "band_l0_step600": r["band_l0_step600"],
+                "band_l0_step1000": r["band_l0_step1000"],
                 "band_l1_step600": r["band_l1_step600"], "l0_band_dom_step600": r["l0_band_dom_step600"],
                 "l1_self_attn_step600": r["l1_self_attn_step600"],
                 "direct_l0_nll_step400": r["direct_l0_nll_step400"],
@@ -1397,6 +1450,8 @@ def analyze_and_save(cache_dir: Path, ic: dict[str, Any], ca_by_cohort: dict[str
             "med_r1_step600": float(np.median([r["r1_step600"] for r in cr if r.get("r1_step600") is not None])),
             "med_band_l0_step600": float(np.median(b0_600s)) if b0_600s else None,
             "n_band_l0_600_ge_070": sum(x >= 0.70 for x in b0_600s),
+            "med_band_l0_step1000": float(np.median([r["band_l0_step1000"] for r in cr if r.get("band_l0_step1000") is not None])) if any(r.get("band_l0_step1000") is not None for r in cr) else None,
+            "n_band_l0_1000_lt_600": sum(1 for r in cr if r.get("band_l0_step600") is not None and r.get("band_l0_step1000") is not None and r["band_l0_step1000"] < r["band_l0_step600"]),
             "med_band_l1_step600": float(np.median([r["band_l1_step600"] for r in cr if r.get("band_l1_step600") is not None])),
             "l0_band_dom_step600": sum(1 for r in cr if r.get("l0_band_dom_step600")),
             "thresh12_range": [min(t12), max(t12)],
@@ -1426,12 +1481,23 @@ def analyze_and_save(cache_dir: Path, ic: dict[str, Any], ca_by_cohort: dict[str
     stability_3c: dict[str, Any] = {}
     for cid, ref_c in stab_refs:
         cm = _cat_map(cid)
+        n = len(k24)
         same_cat = sum(cm[k] == ref_c[k] for k in k24)
         same_bt = sum((cm[k] == "T_beh") == (ref_c[k] == "T_beh") for k in k24)
+        p_obs = same_cat / n
+        c_orig = Counter(ref_c[k] for k in k24)
+        c_pert = Counter(cm[k] for k in k24)
+        cats_all = set(c_orig) | set(c_pert)
+        p_chance_orig = sum((c_orig[c] / n) ** 2 for c in cats_all)
+        p_chance_marg = sum((c_orig[c] / n) * (c_pert[c] / n) for c in cats_all)
+        kappa = ((p_obs - p_chance_marg) / (1.0 - p_chance_marg)) if (1.0 - p_chance_marg) > 1e-12 else None
         stability_3c[cid] = {
-            "n": len(k24),
+            "n": n,
             "same_5way_cat": same_cat,
-            "same_5way_pct": round(100.0 * same_cat / len(k24), 1),
+            "same_5way_pct": round(100.0 * p_obs, 1),
+            "p_chance_orig": round(p_chance_orig, 4),
+            "p_chance_marg": round(p_chance_marg, 4),
+            "cohen_kappa": round(kappa, 4) if kappa is not None else None,
             "same_bt": same_bt,
             "orig_bt": sum(ref_c[k] == "T_beh" for k in k24),
             "pert_bt": sum(cm[k] == "T_beh" for k in k24),
@@ -1517,6 +1583,7 @@ def main() -> None:
     ap.add_argument("--out-cf-json", type=Path, default=REPO / "docs" / "results" / "v2_analysis" / "relay_lit_controls_wave7_late_counterfactual_2a.json")
     ap.add_argument("--check-only", action="store_true")
     ap.add_argument("--analyze-only", action="store_true")
+    ap.add_argument("--rerun-ca-only", action="store_true")
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
 
@@ -1540,7 +1607,7 @@ def main() -> None:
     ca_cache = args.cache_dir / "closed_accounting_25cohorts.json"
     cf_cache = args.cache_dir / "late_counterfactual_2a_4k.json"
 
-    if not args.analyze_only:
+    if not args.analyze_only and not args.rerun_ca_only:
         print(f"Launching {len(all_jobs)} Wave-7 full runs on {args.jobs} workers -> {args.cache_dir}", flush=True)
         work = [(j, str(args.cache_dir), args.force) for j in all_jobs]
         with Pool(processes=args.jobs) as pool:
@@ -1548,14 +1615,15 @@ def main() -> None:
                 if idx % 24 == 0 or idx == len(all_jobs):
                     print(f"  [{idx:3d}/{len(all_jobs)}] ({time.perf_counter() - t0:.1f}s) {msg}", flush=True)
 
-        # 25 closed-accounting cohorts (steps=800, every 25 steps readout probes)
+    if not args.analyze_only:
+        # 25 closed-accounting cohorts (steps=800, every 25 steps readout probes & per25 subtotals)
         ca_tasks: list[tuple[dict[str, Any], int, int]] = []
         for cname, sp in _build_closed_accounting_cohorts():
             for h, s in _seed_pairs_for(sp.seed_block):
                 j = make_job(sp, s, h, steps_override=800, name_override=f"{cname}_h{h}_s{s}")
                 j["cell_id"] = cname
                 ca_tasks.append((j, 800, 25))
-        print(f"Running {len(ca_tasks)} closed first-order band-accounting replays (25 cohorts, 800 steps)...", flush=True)
+        print(f"Running {len(ca_tasks)} closed first-order band-accounting replays (25 cohorts, 800 steps, with per25)...", flush=True)
         with Pool(processes=min(args.jobs, len(ca_tasks))) as pool:
             ca_flat = list(pool.map(run_closed_accounting_one, ca_tasks))
         ca_by_cohort: dict[str, list[dict[str, Any]]] = {}
@@ -1565,7 +1633,10 @@ def main() -> None:
             ca_by_cohort[k].sort(key=lambda r: (r["n_head"], r["seed"]))
         ca_cache.write_text(json.dumps(ca_by_cohort), encoding="utf-8")
         print(f"  All 25 closed-accounting cohorts done ({time.perf_counter() - t0:.1f}s)", flush=True)
+    else:
+        ca_by_cohort = json.loads(ca_cache.read_text(encoding="utf-8"))
 
+    if not args.analyze_only and not args.rerun_ca_only:
         # 2A extended 4,000-step counterfactual replay (3 variants x 24 seeds = 72 runs)
         cf_tasks = [(var, s, h, 4000, 50) for var in ("base", "detach", "detach_early") for h, s in _seed_pairs_for("p2_24")]
         print(f"Running {len(cf_tasks)} extended 4,000-step 2A counterfactual replays...", flush=True)
@@ -1575,7 +1646,6 @@ def main() -> None:
         cf_cache.write_text(json.dumps(cf_runs), encoding="utf-8")
         print(f"  2A counterfactual done ({time.perf_counter() - t0:.1f}s)", flush=True)
     else:
-        ca_by_cohort = json.loads(ca_cache.read_text(encoding="utf-8"))
         cf_runs = json.loads(cf_cache.read_text(encoding="utf-8"))
 
     payload = analyze_and_save(
@@ -1595,7 +1665,8 @@ def main() -> None:
         )
     print("\n=== 3C Stability Retention ===", flush=True)
     for cid, s in payload["stability_3c"].items():
-        print(f"  {cid:24s}: 5-way={s['same_5way_cat']}/{s['n']} ({s['same_5way_pct']}%), BT orig={s['orig_bt']} -> pert={s['pert_bt']}", flush=True)
+        kv = f"{s['cohen_kappa']:.3f}" if s["cohen_kappa"] is not None else "n/a"
+        print(f"  {cid:24s}: 5-way={s['same_5way_cat']}/{s['n']} ({s['same_5way_pct']}%, chance={s['p_chance_orig']:.3f}, kappa={kv}), BT orig={s['orig_bt']} -> pert={s['pert_bt']}", flush=True)
     print("\n=== Closed Band Accounting Overview (200-500) ===", flush=True)
     for cname, g in payload["closed_accounting_overview"].items():
         w = g["w200_500"]
