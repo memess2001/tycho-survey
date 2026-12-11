@@ -58,13 +58,14 @@ def load_json(name: str):
     return json.loads((RES / name).read_text(encoding="utf-8"))
 
 
-# --------------------------------------------------------------------------- Fig 1: Concept + Headline Causal Proof
+# --------------------------------------------------------------------------- Fig 1: Concept + Headline Causal Tests
 def make_fig1():
     w5 = load_json("relay_lit_controls_wave5_results.json")
     w6 = load_json("relay_lit_controls_wave6_results.json")
     w7 = load_json("relay_lit_controls_wave7_results.json")
+    s5 = load_json("relay_lit_controls_wave7_s5_results.json")
 
-    fig = plt.figure(figsize=(14.2, 4.75), dpi=250)
+    fig = plt.figure(figsize=(14.2, 4.9), dpi=250)
     gs = fig.add_gridspec(1, 2, width_ratios=[1.12, 1.15], wspace=0.38)
 
     # Panel A: Functional Layer-0 direct path schematic
@@ -92,10 +93,10 @@ def make_fig1():
     # Direct path h0 + d -> LN_f (highlighted orange!)
     ax.annotate("", xy=(8.48, 3.35), xytext=(4.88, 3.35),
                 arrowprops=dict(arrowstyle="-|>", mutation_scale=14, lw=2.6, color=ORANGE))
-    ax.text(6.68, 4.10, "Layer-0 direct path ($d \\to \\mathrm{LN}_f$)", ha="center", va="bottom",
-            fontsize=7.6, color=ORANGE, fontweight="bold")
-    ax.text(6.68, 3.60, "pulls L0 into lag band 11–31 early", ha="center", va="bottom",
-            fontsize=7.1, color="#9C3F14")
+    ax.text(6.68, 4.24, "Layer-0 direct path ($d \\to \\mathrm{LN}_f$)", ha="center", va="bottom",
+            fontsize=7.3, color=ORANGE, fontweight="bold")
+    ax.text(6.68, 3.52, "pulls L0 into lag band\n11–31 early", ha="center", va="bottom",
+            fontsize=6.7, color="#9C3F14", linespacing=1.15)
 
     # Two-layer path: L0 -> L1 -> LN_f (blue)
     ax.annotate("", xy=(5.88, 2.02), xytext=(4.55, 2.70),
@@ -122,30 +123,31 @@ def make_fig1():
         "→  Textbook induction ($\\delta = 0$, loss $\\approx 0.18$, decoy retention $\\approx 0.99$)",
         fc="#F0F6FC", ec=BLUE_LIGHT, lw=1.0, tc=BLUE_DARK, fs=7.4, bold=True)
 
-    # Panel B: Headline Causal Proof (direct from W5, W6, W7 JSONs)
+    # Panel B: Headline Causal Tests (direct from W6, W7, S5 JSONs)
     ax2 = fig.add_subplot(gs[0, 1])
     items = [
-        ("Baseline\n(fresh $n=48$)", w6["cells"]["W6-1A-base"]["bt_all"], 48, ORANGE, "48R"),
+        ("2L Baseline\n(fresh $n=48$)", w6["cells"]["W6-1A-base"]["bt_all"], 48, ORANGE, "48R"),
         ("Direct grad ×0.25\n(fwd bit-exact, $n=48$)", w7["cells"]["W7-2-base-k025"]["bt_all"], 48, BLUE, "37T, 9R"),
         ("Temp. block [0,1k)\nM1 std inf. ($n=24$)", w7["cells"]["W7-3-M1-blk-std"]["bt_all"], 24, BLUE, "20T, 2R"),
         ("Temp. block [0,1k)\nd=128 std inf. ($n=24$)", w7["cells"]["W7-3-M2b-blk-std"]["bt_all"], 24, BLUE_DARK, "24T, 0R"),
+        ("4L Abs blocked vs base\n(fresh $n=48$, S5)", s5["cells"]["W7S-S5-4L-blocked"]["bt_all"], 48, BLUE, "41T vs 23T, 1R"),
         ("L0-out LR ×0.1\n(fresh $n=48$)", w6["cells"]["W6-1A-l0out-lr01"]["bt_all"], 48, TEAL, "46T, 2R"),
         ("LR×0.1 + dir grad ×4\n(fwd bit-exact, $n=48$)", w7["cells"]["W7-2-lr01-k400"]["bt_all"], 48, ORANGE, "48R"),
-        ("LR×0.1 + stop L1→L0\n(fwd bit-exact, $n=24$)", w7["cells"]["W7-1-lr01-stopL1"]["bt_all"], 24, ORANGE, "24R"),
+        ("LR×0.1 + stop L1→L0\n([0,600), $n=24$)", w7["cells"]["W7-1-lr01-stopL1"]["bt_all"], 24, ORANGE, "24R"),
     ]
     y = np.arange(len(items))[::-1]
     pcts = [100.0 * k / n for _, k, n, _, _ in items]
     cols = [c for _, _, _, c, _ in items]
     bars = ax2.barh(y, pcts, color=cols, height=0.64, edgecolor=INK, linewidth=0.6)
     ax2.set_yticks(y)
-    ax2.set_yticklabels([lbl for lbl, *_ in items], fontsize=8.0)
-    ax2.set_xlim(0, 122)
+    ax2.set_yticklabels([lbl for lbl, *_ in items], fontsize=7.8)
+    ax2.set_xlim(0, 148)
     ax2.set_xlabel("Textbook induction pass rate $B_T$ (%)")
-    ax2.set_title("(B) Bidirectional causal proof (forward-invariant & standard-inference)", loc="left", pad=8)
+    ax2.set_title("(B) Bidirectional causal tests (forward-invariant & standard-inference)", loc="left", pad=8)
     ax2.axvline(50, color=GRAY_LIGHT, ls=":", lw=0.9, zorder=0)
     for yi, pct, (_, k, n, _, tag) in zip(y, pcts, items):
         ax2.text(pct + 2.0, yi, f"{k}/{n} ({pct:.0f}%)  [{tag}]", va="center", ha="left",
-                 fontsize=7.9, fontweight="bold" if pct >= 70 or k == 0 else "normal", color=INK)
+                 fontsize=7.7, fontweight="bold" if pct >= 70 or k == 0 else "normal", color=INK)
 
     fig.savefig(OUT / "fig_v5_concept_mechanism.png", dpi=250, bbox_inches="tight")
     plt.close(fig)
@@ -341,32 +343,46 @@ def make_fig4():
     for xi, (_, k, n, _) in zip(xb, items_b):
         ax2.text(xi, 100 * k / n + 2.5, f"{k}/{n}", ha="center", va="bottom", fontsize=7.0, fontweight="bold")
 
-    # Panel C: W7-1 band trajectories (steps 0..1500)
+    # Panel C: W7-1 & S1-a band trajectories on the exact same 24 confirmation seeds (1048-1071)
+    tc = load_json("relay_training_curves.json")
+    c7s = load_json("relay_lit_controls_wave7_supp_early_curves_summary.json")
+
     def get_curve(cd, cid, key):
         c = cd[cid]
         st = np.array(c["steps"])
         m = st <= 1500
         return st[m], np.array(c[f"{key}_med"])[m]
 
-    st1, b0_lr = get_curve(c6, "W6-1A-l0out-lr01", "band_l0")
-    _, b1_lr = get_curve(c6, "W6-1A-l0out-lr01", "band_l1")
+    tc_steps = np.array(tc["steps"])
+    m_tc = tc_steps <= 1500
+    st1 = tc_steps[m_tc]
+    lr_runs = tc["cells"]["LC2-l0out-lr01"]
+    b0_lr = np.median([r["band_l0"] for r in lr_runs], axis=0)[m_tc]
+    b1_lr = np.median([r["band_l1"] for r in lr_runs], axis=0)[m_tc]
+
     st2, b0_sl = get_curve(c7, "W7-1-lr01-stopL1", "band_l0")
     _, b1_sl = get_curve(c7, "W7-1-lr01-stopL1", "band_l1")
+    st3, b0_s1a = get_curve(c7s, "W7S-S1a-lr01-stop350-600", "band_l0")
+    _, b1_s1a = get_curve(c7s, "W7S-S1a-lr01-stop350-600", "band_l1")
 
-    ax3.axvspan(0, 600, color="#FFF4EC", alpha=0.75, zorder=0, label="stop L1→L0 window [0, 600)")
-    ax3.axhline(0.484, color=GRAY, ls=":", lw=0.9, label="Uniform band (~0.48)")
-    ax3.plot(st1, b0_lr, color=BLUE, lw=2.0, label="LR×0.1 (46/48): L0 band")
-    ax3.plot(st1, b1_lr, color=BLUE, lw=1.6, ls="--", label="LR×0.1: L1 band")
-    ax3.plot(st2, b0_sl, color=ORANGE, lw=2.2, label="LR×0.1 + stopL1 (0/24): L0 band")
-    ax3.plot(st2, b1_sl, color=ORANGE, lw=1.6, ls="--", label="LR×0.1 + stopL1: L1 band")
-    ax3.axvline(600, color=INK, ls=":", lw=1.0)
+    ax3.axvspan(0, 350, color="#FFF7F0", alpha=0.75, zorder=0)
+    ax3.axvspan(350, 600, color="#F4ECF7", alpha=0.72, zorder=0, label="S1-a cut [350, 600)")
+    ax3.axhline(0.484, color=GRAY, ls=":", lw=0.9, label="Uniform (~0.48)")
+    ax3.plot(st1, b0_lr, color=BLUE, lw=2.0, label="LR×0.1 (23/24): L0 / L1(--)")
+    ax3.plot(st1, b1_lr, color=BLUE, lw=1.5, ls="--")
+    ax3.plot(st2, b0_sl, color=ORANGE, lw=2.0, label="stop [0,600) (0/24): L0 / L1(--)")
+    ax3.plot(st2, b1_sl, color=ORANGE, lw=1.5, ls="--")
+    ax3.plot(st3, b0_s1a, color=PLUM, lw=2.0, label="stop [350,600) (1/24): L0 / L1(--)")
+    ax3.plot(st3, b1_s1a, color=PLUM, lw=1.5, ls="--")
+    ax3.axvline(350, color=PLUM, ls=":", lw=0.9)
+    ax3.axvline(600, color=INK, ls=":", lw=0.9)
     ax3.set_xlim(0, 1500)
-    ax3.set_ylim(0, 1.02)
-    ax3.set_xlabel("Training step")
+    ax3.set_ylim(0, 1.03)
+    ax3.set_xlabel("Training step (24 confirmation seeds)")
     ax3.set_ylabel("Median lag-band attention (11–31)")
-    ax3.set_title("(C) W7-1: stopping L1→L0 grad breaks throttling", loc="left")
+    ax3.set_title("(C) Stopping L1→L0 grad ([0,600) & [350,600))", loc="left")
     ax3.legend(frameon=True, facecolor="white", edgecolor="#D8DEE4", framealpha=0.92,
-               loc="center right", bbox_to_anchor=(0.99, 0.59), fontsize=6.8)
+               loc="center right", bbox_to_anchor=(0.99, 0.56), fontsize=6.5)
 
     fig.tight_layout()
     fig.savefig(OUT / "fig_v5_causal_interventions.png", dpi=250, bbox_inches="tight")
@@ -465,69 +481,82 @@ def make_fig5():
     plt.close(fig)
 
 
-# --------------------------------------------------------------------------- Fig 6: Architectural, Distributional & Stability Boundaries
+# --------------------------------------------------------------------------- Fig 6: Architectural, Distributional & Stability Boundaries (updated for S2-S6)
 def make_fig6():
-    p2 = load_json("relay_confirm_phase2_results.json")
-    w3 = load_json("relay_lit_controls_wave3_results.json")
     w5 = load_json("relay_lit_controls_wave5_results.json")
     w7 = load_json("relay_lit_controls_wave7_results.json")
+    s14 = load_json("relay_lit_controls_wave7_supp_results.json")
+    s5 = load_json("relay_lit_controls_wave7_s5_results.json")
+    s6 = load_json("relay_lit_controls_wave7_s6_results.json")
 
-    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(14.4, 4.35), dpi=250, gridspec_kw={"width_ratios": [1.22, 1.15, 0.95]})
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(14.6, 4.45), dpi=250, gridspec_kw={"width_ratios": [1.28, 1.24, 0.92]})
 
-    # Panel A: W7-4 Repeat-range sweep (relay counts: base vs blocked, + solo/bypass callout)
+    # Panel A: W7-4 Repeat-range sweep + S3 density controls (relay & U_solo rates at 12k)
     r_specs = [
-        ("(8,32)", w7["cells"]["W7-4-r8-32-base"], w7["cells"]["W7-4-r8-32-blocked"]),
-        ("(12,32)", {"cats": {"R": 24, "T_beh": 0}, "n": 24}, w5["cells"]["W5-direct-blocked"]),
-        ("(16,32)", w7["cells"]["W7-4-r16-32-base"], w7["cells"]["W7-4-r16-32-blocked"]),
-        ("(24,32)", w7["cells"]["W7-4-r24-32-base"], w7["cells"]["W7-4-r24-32-blocked"]),
-        ("(12,24)*", w7["cells"]["W7-4-r12-24-base"], w7["cells"]["W7-4-r12-24-blocked"]),
-        ("(12,18)*", w7["cells"]["W7-4-r12-18-base"], w7["cells"]["W7-4-r12-18-blocked"]),
+        ("(8,32)", w7["cells"]["W7-4-r8-32-base"]["cats"]["R"], w7["cells"]["W7-4-r8-32-blocked"]["cats"]["R"]),
+        ("(12,32)", 24, w5["cells"]["W5-direct-blocked"]["cats"]["R"]),
+        ("(16,32)", w7["cells"]["W7-4-r16-32-base"]["cats"]["R"], w7["cells"]["W7-4-r16-32-blocked"]["cats"]["R"]),
+        ("(24,32)", w7["cells"]["W7-4-r24-32-base"]["cats"]["R"], w7["cells"]["W7-4-r24-32-blocked"]["cats"]["R"]),
+        ("(12,24)*", w7["cells"]["W7-4-r12-24-base"]["cats"]["R"], w7["cells"]["W7-4-r12-24-blocked"]["cats"]["R"]),
+        ("(12,18)*", w7["cells"]["W7-4-r12-18-base"]["cats"]["R"], w7["cells"]["W7-4-r12-18-blocked"]["cats"]["R"]),
+        ("p=.81*", s14["cells"]["W7S-S3-prep081-base"]["cats"]["R"], None),
+        ("p=.67*", s14["cells"]["W7S-S3-prep067-base"]["cats"]["R"], None),
     ]
+    solo_s3 = {6: s14["cells"]["W7S-S3-prep081-base"]["u_solo"], 7: s14["cells"]["W7S-S3-prep067-base"]["u_solo"]}
     xr = np.arange(len(r_specs))
     w = 0.36
-    b_r = [c0["cats"]["R"] / 24 * 100 for _, c0, _ in r_specs]
-    k_r = [c1["cats"]["R"] / 24 * 100 for _, _, c1 in r_specs]
-    b_t = [c0["cats"]["T_beh"] / 24 * 100 for _, c0, _ in r_specs]
-    k_t = [c1["cats"]["T_beh"] / 24 * 100 for _, _, c1 in r_specs]
-
-    ax1.bar(xr - w / 2, b_r, width=w, color=ORANGE, edgecolor=INK, lw=0.6, label="Base: Relays (%)")
-    ax1.bar(xr + w / 2, k_r, width=w, color=BLUE, edgecolor=INK, lw=0.6, label="Blocked: Relays (%)")
-    ax1.axvline(3.5, color=INK, ls="--", lw=0.9)
-    ax1.text(1.5, 107, "rep_max = 32: blocked ≤ 2/24 R", ha="center", fontsize=7.4, color=BLUE_DARK, fontweight="bold")
-    ax1.text(4.5, 107, "Narrow rep_max:\nL0 solo & L1 bypass", ha="center", va="top", fontsize=7.1, color=PLUM, fontweight="bold")
-    for xi, (_, c0, c1) in zip(xr, r_specs):
-        ax1.text(xi - w / 2, c0["cats"]["R"] / 24 * 100 + 2, f"{c0['cats']['R']}R", ha="center", fontsize=6.9, color="#8C330F", fontweight="bold")
-        ax1.text(xi + w / 2, c1["cats"]["R"] / 24 * 100 + 2, f"{c1['cats']['R']}R", ha="center", fontsize=6.9, color=BLUE_DARK, fontweight="bold")
+    for xi, (lbl, br, kr) in enumerate(r_specs):
+        if kr is not None:
+            ax1.bar(xi - w / 2, br / 24 * 100, width=w, color=ORANGE, edgecolor=INK, lw=0.6,
+                    label="Base: Relays" if xi == 0 else None)
+            ax1.bar(xi + w / 2, kr / 24 * 100, width=w, color=BLUE, edgecolor=INK, lw=0.6,
+                    label="Blocked: Relays" if xi == 0 else None)
+            ax1.text(xi - w / 2, br / 24 * 100 + 2.2, f"{br}R", ha="center", fontsize=6.5, color="#8C330F", fontweight="bold")
+            ax1.text(xi + w / 2, kr / 24 * 100 + 2.2, f"{kr}R", ha="center", fontsize=6.5, color=BLUE_DARK, fontweight="bold")
+        else:
+            su = solo_s3[xi]
+            ax1.bar(xi - w / 2, br / 24 * 100, width=w, color=ORANGE, edgecolor=INK, lw=0.6)
+            ax1.bar(xi + w / 2, su / 24 * 100, width=w, color=PLUM, edgecolor=INK, lw=0.6,
+                    label="S3 Base: L0 solo" if xi == 6 else None)
+            ax1.text(xi - w / 2, br / 24 * 100 + 2.2, f"{br}R", ha="center", fontsize=6.5, color="#8C330F", fontweight="bold")
+            ax1.text(xi + w / 2, su / 24 * 100 + 2.2, f"{su}U", ha="center", fontsize=6.5, color=PLUM, fontweight="bold")
+    ax1.axvline(3.5, color=INK, ls="--", lw=0.85)
+    ax1.axvline(5.5, color=GRAY, ls=":", lw=0.9)
+    ax1.text(1.5, 111, "rep_max=32: blk ≤ 2R", ha="center", fontsize=7.0, color=BLUE_DARK, fontweight="bold")
+    ax1.text(4.5, 111, "Narrow\nbypass", ha="center", va="top", fontsize=6.7, color=PLUM, fontweight="bold")
+    ax1.text(6.5, 111, "S3 density\n(12,32)", ha="center", va="top", fontsize=6.7, color=PLUM, fontweight="bold")
     ax1.set_xticks(xr)
-    ax1.set_xticklabels([l for l, *_ in r_specs], fontsize=8.0)
-    ax1.set_ylim(0, 118)
-    ax1.set_ylabel("Shifted-relay rate (%)")
-    ax1.set_title("(A) Repeat-range sweep (*12k base mostly L0 solo)", loc="left")
-    ax1.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2, fontsize=7.5)
+    ax1.set_xticklabels([l for l, *_ in r_specs], fontsize=7.0, rotation=24, ha="right")
+    ax1.set_ylim(0, 120)
+    ax1.set_ylabel("Share of 24 seeds (%)")
+    ax1.set_title("(A) Repeat-range sweep & S3 density (*12k L0 solo)", loc="left")
+    ax1.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=3, fontsize=7.0)
 
-    # Panel B: RoPE & 4-layer boundaries
+    # Panel B: RoPE Handle × Direct-Path 2×2 + Dose (S4, S6) & 4L Fresh Replication (S5)
     b_items = [
-        ("2L RoPE\nattn 1e-3", p2["cells"]["R1-attn-1e3"]["B_T"], 24, BLUE),
-        ("2L RoPE\nMLP 1e-3", w7["cells"]["W7-5-rope-1e3"]["bt_all"], 24, BLUE),
-        ("2L RoPE\nMLP 2e-3", p2["cells"]["R1-mlp-2e3-base"]["B_T"], 24, BLUE_LIGHT),
-        ("2L RoPE\n2e-3 ×0.25", p2["cells"]["R1-mlp-2e3-both025"]["B_T"], 24, TEAL),
-        ("4L RoPE\n1e-3 (24k)", p2["cells"]["D1-rope-24k"]["B_T"], 24, BLUE_DARK),
-        ("4L Abs\nbase (24k)", p2["cells"]["D1-abs-24k"]["B_T"], 24, ORANGE),
-        ("4L Abs\n×0.5 (24k)", p2["cells"]["D1-abs-l01_05-24k"]["B_T"], 24, ORANGE_LIGHT),
-        ("4L Abs\nLR×0.1", w3["cells"]["W3-4l-l0out-lr01"]["bt_all"], 24, TEAL),
-        ("4L Abs\nblocked", w7["cells"]["W7-6-4L-blocked"]["bt_all"], 24, BLUE_LIGHT),
+        ("RoPE 0×\n(2%)", w7["cells"]["W7-5-rope-1e3"]["bt_all"], 24, BLUE),
+        ("RoPE 0×\nblk (S4)", s14["cells"]["W7S-S4-rope-1e3-blocked"]["bt_all"], 24, BLUE_DARK),
+        ("0.25×\n(7.6%)", s6["cells"]["W7S-S6-rope-const-025x"]["bt_all"], 24, ORANGE_LIGHT),
+        ("0.25×\nfrz", s6["cells"]["W7S-S6-rope-const-frozen-025x"]["bt_all"], 24, ORANGE_LIGHT),
+        ("1×\n(50%)", s6["cells"]["W7S-S6-rope-const-1x"]["bt_all"], 24, ORANGE),
+        ("1×\nfrz", s6["cells"]["W7S-S6-rope-const-frozen-1x"]["bt_all"], 24, ORANGE),
+        ("1× blk\n(S6)", s6["cells"]["W7S-S6-rope-const-1x-blocked"]["bt_all"], 24, TEAL),
+        ("4L base\n(n=48)", s5["cells"]["W7S-S5-4L-base"]["bt_all"], 48, ORANGE),
+        ("4L blk\n(n=48)", s5["cells"]["W7S-S5-4L-blocked"]["bt_all"], 48, BLUE),
     ]
     xb = np.arange(len(b_items))
     vb = [100 * k / n for _, k, n, _ in b_items]
     ax2.bar(xb, vb, color=[c for *_, c in b_items], width=0.66, edgecolor=INK, lw=0.6)
-    ax2.axvline(4.5, color=GRAY_LIGHT, ls="--", lw=0.9)
+    ax2.axvline(6.5, color=INK, ls="--", lw=0.9)
+    ax2.text(3.0, 112, "2L RoPE 1e-3: Handle × Direct Path (S4, S6)", ha="center", fontsize=6.9, color=BLUE_DARK, fontweight="bold")
+    ax2.text(7.5, 112, "4L Abs\n(S5)", ha="center", va="top", fontsize=6.9, color=INK, fontweight="bold")
     ax2.set_xticks(xb)
-    ax2.set_xticklabels([l for l, *_ in b_items], fontsize=6.8, rotation=26, ha="right")
-    ax2.set_ylim(0, 114)
+    ax2.set_xticklabels([l for l, *_ in b_items], fontsize=6.7, rotation=24, ha="right")
+    ax2.set_ylim(0, 120)
     ax2.set_ylabel("Textbook induction $B_T$ (%)")
-    ax2.set_title("(B) RoPE & four-layer architectural boundaries", loc="left")
+    ax2.set_title("(B) RoPE handle 2×2 & 4L fresh-48 blocking", loc="left")
     for xi, (_, k, n, _) in zip(xb, b_items):
-        ax2.text(xi, 100 * k / n + 2.3, f"{k}/24", ha="center", va="bottom", fontsize=7.0, fontweight="bold")
+        ax2.text(xi, 100 * k / n + 2.3, f"{k}/{n}", ha="center", va="bottom", fontsize=6.6, fontweight="bold")
 
     # Panel C: W7-7 perturbation stability (observed 5-way retention vs chance, + Cohen's kappa)
     st = w7["stability_3c"]
