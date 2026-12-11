@@ -72,6 +72,7 @@ def format_inline(text: str) -> str:
             .replace(r"\delta", "δ")
             .replace(r"\alpha", "α")
             .replace(r"\kappa", "κ")
+            .replace(r"\mathbb{R}", "ℝ")
             .replace(r"\Delta", "Δ")
             .replace(r"\nabla", "∇")
             .replace(r"\leftrightarrow", "↔")
