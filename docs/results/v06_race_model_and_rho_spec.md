@@ -1,9 +1,9 @@
 # Frozen Specification: v0.6 Two-Layer Race Model, Retrodiction Benchmark, `ρ` Measurement, and Step-3 Controls
 
-- **Status:** Frozen specification committed **prior to any model fitting, `ρ` replay execution, or Step-3 training runs** — awaiting Advisor Claude's pre-fit sign-off before fitting (`notes/v06_principle_and_race_model_plan_2026-12-14.md`, `b9a5c81`).
+- **Status:** Frozen specification **approved by Advisor Claude (`notes/v06_spec_check_2026-12-14.md`, `383c7e4`)** and updated with all 6 pre-fit additions — committed alongside both executable scripts (`scripts/analysis_v2/v06_measure_rho.py`, `scripts/analysis_v2/v06_race_model.py`) **prior to any model fitting, `ρ` replay execution, or Step-3 training runs**.
 - **Date:** 2026-12-15
 - **Branch:** `v3-roadmap`
-- **Epistemic disclosure (Retrodiction vs. True Prediction):** Because all calibration and retrospective cells in §2–§3 have already been executed and inspected by the authors, Round-1 evaluation on existing cells is strictly **retrodiction** (testing structural coherence and compression across knobs without changing the model form after seeing errors), **not** blind out-of-sample prediction. True blind pre-registered prediction begins in §5 (4 new RoPE cells) and the subsequent cross-task $\rho$-flip suite.
+- **Epistemic disclosure (Retrodiction vs. True Prediction & `α_w` design):** Because all calibration and retrospective cells in §2–§3 have already been executed and inspected by the authors, Round-1 evaluation on existing cells is strictly **retrodiction** (testing structural coherence and compression across knobs without changing the model form after seeing errors), **not** blind out-of-sample prediction. Furthermore, **Formulation B's Layer-0 output-scale parameter $\alpha_w$ was designed with knowledge of the retrodiction cells** (such as `LR×0.1 + k=4`, `init×LR`, and sub-window timing); to expose the exact contribution of $\alpha_w$ without post-hoc model picking, **Formulation B is frozen as the sole primary model governing the Route A vs. Route B decision gate**, while **Formulation A (literal `b9a5c81` §2.2 without $\alpha_w$)** is fitted and reported on all 68 cells as a pre-declared secondary comparison. True blind pre-registered prediction begins in §5 (4 new RoPE cells) and the subsequent cross-task $\rho$-flip suite.
 
 ---
 
@@ -33,14 +33,14 @@ $$\mathrm{d}x_1 = \eta_1(t)\,\Big[\, A_1(t) + c_1(t)\,\tanh(x_1 - x_0) - \lambda
   $$r_2 = \eta_{1,\text{late}} \cdot \frac{p_{\text{rep}}\,\bar{f}_{\text{rep}}(r_{\min}, r_{\max})}{\bar{f}_{\text{rep}}(12, 32)} \cdot \frac{\ln W}{\ln 21} \cdot \frac{T_{\text{end}}}{12{,}000},$$
   normalized to $r_2 = 1.0$ on default 12k `M1-base`. Because none of the 5 frozen calibration cells vary `η1`, `density`, `W`, or `T_end`, Stage-2 threshold parameters cannot be identified from the calibration set; we therefore freeze `r2` as a **zero-free-parameter ordinal completion rate** (evaluated by Spearman rank correlation against observed `U_solo` fraction among Layer-0-winning runs, while keeping `P(B_T)` and `hit70_step` as the primary Stage-1 calibrated predictions and noting upfront that `S6 1×`'s high `U_solo` at `r2 = 1.0` arises from extreme Stage-1 dominance starving Layer 1 rather than low `r2`).
 
-### 1.2 Crucial Design Choice Flagged for Advisor Sign-Off Before Fitting (`m_l0out` & `init_l0`)
+### 1.2 Adopted Model Variants (Primary: Formulation B; Secondary: Formulation A)
 
-Under Layer-0 output LR throttling (`LC2-l0out-lr01`, `m = 0.1`), `pos` and `blocks.0.attn.qkv` keep `1.0×` LR while only `attn.proj` and `mlp.2` run at `m × lr`. We flag **two candidate mappings** and propose **Formulation B** as the primary frozen form (seeking Advisor Claude's confirmation before any fitting):
+Under Layer-0 output LR throttling (`LC2-l0out-lr01`, `m = 0.1`), `pos` and `blocks.0.attn.qkv` keep `1.0×` LR while only `attn.proj` and `mlp.2` run at `m × lr`. Per Advisor Claude's sign-off (`383c7e4` §1), **Formulation B is frozen as the primary route-decision model**, and **Formulation A is fitted and reported on all 68 cells as a pre-declared secondary model** (no post-hoc selection between them):
 
-- **Formulation A (Literal `b9a5c81` §2.2):** `m_l0out` sets $\eta_0(t) = m \cdot \eta_{\text{sched}}(t)$ inside the active window (no `init_l0` state). *Limitation noted upfront:* if $\eta_0 = 0.1$ multiplies all of $\mathrm{d}x_0/\mathrm{d}t$, then `LR×0.1 + k=4` has drive $0.1 \times 4 A_0 = 0.4 A_0 < \text{base } k=0.5\;(0.5 A_0)$, `S1-a [350, 600)` climbs 10× slower during `[350, 600)`, and `init_l0` cells (`init×4 + LR×0.1`, `both05`, `init-only`) have no `init` knob.
-- **Formulation B (Proposed Primary — 1-line Layer-0 output scale $w_0(t)$):** `pos + qkv` retain their actual LR ($\eta_0(t) = m_{\text{qkv}}(t)\,\eta_{\text{sched}}(t)$, so $m_{\text{qkv}} = 1.0$ for `l0out-lr*` and $0.1$ for `l0all-lr01` / `glob-lr01`), while Layer-0 output magnitude grows linearly with $m_{\text{l0out}}(t)$ from initial scale $\text{init}_{\text{L0}}$:
+- **Formulation B (Primary — Route-Decision Model, 7 scalars `a0, a1, c, λ, σ, α_w, κ_rope`):** `pos + qkv` retain their actual LR ($\eta_0(t) = m_{\text{qkv}}(t)\,\eta_{\text{sched}}(t)$, so $m_{\text{qkv}} = 1.0$ for `l0out-lr*` and $0.1$ for `l0all-lr01` / `glob-lr01`), while Layer-0 output magnitude grows linearly with $m_{\text{l0out}}(t)$ from initial scale $\text{init}_{\text{L0}}$:
   $$w_0(t) = \frac{\text{init}_{\text{L0}} + \alpha_w \int_0^t m_{\text{l0out}}(s)\,\eta_{\text{sched}}(s)\,\mathrm{d}s}{1 + \alpha_w \int_0^{300} \eta_{\text{sched}}(s)\,\mathrm{d}s},$$
-  normalized so $w_0(300) = 1.0$ on default `M1-base`. This adds **only 1 physical scalar ($\alpha_w > 0$)** and captures `init-only`, `l0out-lr`, `init × LR` (`both05`, `init4-lr01`), `win 0–300` vs `300–1,000` (lowering LR at step 300 freezes $w_0$ rather than erasing weight norm built in `0–300`), `LR×0.1 + k=4`, and `S1-a [350, 600)` in one unified equation.
+  normalized so $w_0(300) = 1.0$ on default `M1-base`. *Disclosure:* $\alpha_w$ was introduced with prior knowledge of the retrodiction cells (`LR×0.1 + k=4`, `init × LR`, `win 0–300` vs `300–1,000`, `S1-a`), though physically grounded in the fact that `l0out-lr` modifies only `attn.proj` and `mlp.2`.
+- **Formulation A (Pre-Declared Secondary — Literal `b9a5c81` §2.2, 6 scalars `a0, a1, c, λ, σ, κ_rope`):** Sets $w_0(t) \equiv 1$ (no $\alpha_w$ or `init_l0` state) and maps `l0out-lr × m` directly to $\eta_0(t) = m \cdot \eta_{\text{sched}}(t)$ inside the active window (`init-only` cells receive baseline $\eta_0 = \eta_{\text{sched}}$; `both05/025` map only their LR factor $m = 0.5, 0.25$). Reported in full alongside B across all 68 retrodiction cells so the exact effect of $\alpha_w$ is transparent.
 
 ### 1.3 Frozen Knob-to-Parameter Mapping Table (Formulation B)
 
@@ -65,7 +65,7 @@ where $\kappa_{\text{rope}}$ is calibrated strictly from Calibration Cell #5 (`W
 | Global LR $\times m$ (`W4-glob-lr01`, `W5-glob-lr01-48k`, `R1-mlp-2e3`) | $\text{lr}_{\text{base}} = m \cdot 10^{-3}$ in $\eta_{\text{sched}}(t)$ |
 | Layer-1 LR $\times m_1$ (`W5-l1-lr2`, `W4-l1-lr4`, `LC3-l1-both05`) | $\eta_1(t) = m_1 \cdot \eta_{\text{sched}}(t)$ (`m_1 = 2, 4, 0.5`) |
 
-**Total free fitted parameters for Stage 1:** **7 scalars** (`a0, a1, c, λ, σ, α_w, κ_rope`; all strictly positive, with `φ_1 = 0.50` fixed from prior 24-seed L1 accounting). *(If Advisor Claude prefers literal Formulation A without `α_w`, we drop `α_w` → **6 scalars** and run the exact same protocol; we will NOT pick whichever scores better after seeing retrodiction — Advisor Claude chooses A vs. B before any fitting.)*
+**Total free fitted parameters for Stage 1:** **7 scalars** for Primary Formulation B (`a0, a1, c, λ, σ, α_w, κ_rope`; all strictly positive, with `φ_1 = 0.50` fixed from prior 24-seed L1 accounting) and **6 scalars** for Secondary Formulation A (`a0, a1, c, λ, σ, κ_rope`).
 
 ---
 
@@ -97,20 +97,25 @@ Every eligible committed 2-layer `d = 64` AdamW+MLP cell (`abs-pos` and `RoPE`) 
 6. **Repeat-range sweep, 48k `S2`, density `S3` (18):** `W7-4-r8-32-{base,blocked}`, `W7-4-r16-32-{base,blocked}`, `W7-4-r24-32-{base,blocked}`, `W7-4-r12-24-{base,blocked}`, `W7-4-r12-18-{base,blocked}`, `W7S-S3-prep081-base`, `W7S-S3-prep067-base`, `W7S-S2-base-stopL1-48k`, `W7S-S2-r12-24-{base,blocked}-48k`, `W7S-S2-r12-18-{base,blocked}-48k`, `W7S-S2-base-k200-48k`.
 7. **RoPE + MLP series (8):** `W7-5-rope-1e3`, `R1-mlp-2e3-base`, `R1-mlp-2e3-both025`, `W7S-S4-rope-1e3-blocked`, `W7S-S6-rope-const-025x`, `W7S-S6-rope-const-1x-blocked`, `W7S-S6-rope-const-frozen-1x`, `W7S-S6-rope-const-frozen-025x`.
 
-*(Total = **68 retrodiction cells**, every single one reported in the output JSON without omission. Known likely failure modes flagged upfront per `b9a5c81` §2.4: `(24, 32)` base, narrow `(12, 18)` L1 bypass under blocking, `detach` vs `blocked` gap, and `L1 LR ×4` training instability.)*
+*(Total = **68 retrodiction cells**, every single one reported in the output JSON without omission. In addition, the output JSON explicitly enumerates all **37 excluded committed cells** across Phase 2 + Waves 1–7 + `S1–S6` [the 35 cells noted in `383c7e4` plus the 2 `S5` 4-layer cells `W7S-S5-4L-base` and `W7S-S5-4L-blocked`] with an explicit cell-level exclusion reason (`"out of Round-1 scope"` or `"knob absent from model"`). Known likely failure modes flagged upfront per `b9a5c81` §2.4: `(24, 32)` base, narrow `(12, 18)` L1 bypass under blocking, `detach` vs `blocked` gap, and `L1 LR ×4` training instability.)*
 
-### 3.1 Scoring Metrics, Naive Baselines & Pass Bar
+### 3.1 Scoring Metrics, Secondary Native Indicator, Naive Baselines & Pass Bar
 
-1. **90% binomial prediction-interval coverage:** For each retrodiction cell $i$ with size $n_i$ and model probability $\hat{p}_i$, compute exact two-sided 90% binomial interval $[q_{0.05}(n_i, \hat{p}_i),\, q_{0.95}(n_i, \hat{p}_i)]$; report fraction of cells where observed `B_T` falls inside.
-2. **Spearman rank correlation** $\rho_S(\hat{p}_i,\, k_i / n_i)$ across all retrodiction cells (plus MAE and Brier score as secondary diagnostics).
-3. **Timing readout (`hit70_step`):** Report predicted vs. observed `hit70_step` across all cells with dense early curves (especially `S6`: `200`, `925`, `1,075`, `never`).
-4. **Two Naive Baselines:**
-   - *Baseline 1 (Calibration mean):* $\hat{p}_i \equiv \bar{p}_{\text{cal}} = (0 + 23 + 17 + 9 + 1) / 120 = 0.4167$ for every retrodiction cell.
-   - *Baseline 2 (Step-400 direct-L0 NLL gain logistic):* Fit 1D logistic regression `P(B_T) = σ(β0 + β1 · g400)` strictly on the 5 calibration cells (using cell-median `direct_l0_nll_delta` at step 400; `M1-base`, `LC2-l0out-lr01`, and `W7S-S6-rope-const-1x` are already committed in `relay_band_accounting.json` and `S6`, and `W6-1B-base-k025` / `W6-1B-base-k050` are recorded cleanly during the `v06_measure_rho.py` 800-step replay), evaluated on the full subset of retrodiction cells that have step-400 `direct_l0_nll_delta` recorded (all 35 eligible Wave-7 + `S1–S4` + `S6` retrodiction cells plus `W6-1B-lr01-k400` from the `ρ` replay = **36 cells**). Compare our race model against Baseline 2 on that **exact same 36-cell subset** as well as against Baseline 1 on **all 68 retrodiction cells**.
-5. **Pass Bar (Decision Gate for Route B vs. Route A):**
-   - 90% prediction-interval coverage **$\ge 70\%$** on retrodiction cells, **AND**
-   - Spearman rank correlation **$\ge 0.80$**, **AND**
-   - Strictly outperforms **both** Baseline 1 (on all 68 cells) and Baseline 2 (on the `g400`-matched subset) on both metrics.
+1. **Primary target (`B_T`) — 90% binomial prediction-interval coverage:** For each retrodiction cell $i$ with size $n_i$ and model probability $\hat{p}_i$, compute exact two-sided 90% binomial interval $[q_{0.05}(n_i, \hat{p}_i),\, q_{0.95}(n_i, \hat{p}_i)]$; report fraction of cells where observed `B_T` falls inside.
+2. **Primary target (`B_T`) — Spearman rank correlation** $\rho_S(\hat{p}_i,\, k_i / n_i)$ across all retrodiction cells (plus MAE and Brier score as secondary diagnostics).
+3. **Secondary "native" Stage-1 indicator (`L1-first`, NOT in route-decision pass bar; per `383c7e4` §2.1):** Because the race model directly predicts which layer captures the band first rather than Stage-2 completion, define per-run native outcome strictly by fixed rule:
+   - **Layer-1 first (`L1_first`):** `T_beh`, `S`, or `M_hi` (`cat == "M"` with `deep_decoy_over_clean >= 0.85`);
+   - **Layer-0 first (`L0_first`):** `R`, `U_solo` (`cat == "U"` with `loss_rep <= 3.9`), or `M_lo` (`cat == "M"` with `deep_decoy_over_clean < 0.85`);
+   - **Excluded from denominator:** `U_unst` (`cat == "U"` with `loss_rep > 3.9`, i.e., unstarted runs where neither layer escaped uniform; effective denominator $n_{i,\text{eff}} = k_{i,\text{L1}} + k_{i,\text{L0}}$).
+   Report 90% binomial PI coverage (at $n_{i,\text{eff}}$) and Spearman rank correlation for `P_model(L1-first)` vs. observed $k_{i,\text{L1}} / n_{i,\text{eff}}$ across all 68 retrodiction cells (and the 34-cell `g400` subset).
+4. **Timing readout (`hit70_step`) & Stage-2 ordinal rate (`r2`):** Report predicted vs. observed `hit70_step` across all cells with dense early curves (especially `S6`: `200`, `925`, `1,075`, `never`), and Spearman correlation of zero-free-parameter `r2` against observed `U_solo` share among Layer-0-winning runs.
+5. **Two Naive Baselines:**
+   - *Baseline 1 (Calibration mean):* $\hat{p}_i \equiv \bar{p}_{\text{cal}} = (0 + 23 + 17 + 9 + 1) / 120 = 0.4167$ for every retrodiction cell (and $\bar{p}_{\text{cal,native}}$ for the native indicator). Because constant predictions have undefined Spearman correlation, **Baseline 1's Spearman correlation is explicitly defined as `0.0`** (`383c7e4` §2.2).
+   - *Baseline 2 (Step-400 direct-L0 NLL gain logistic):* Fit 1D logistic regression `P(B_T) = σ(β0 + β1 · g400)` strictly on the 5 calibration cells (using cell-median `direct_l0_nll_delta` at step 400; `M1-base`, `LC2-l0out-lr01`, and `W7S-S6-rope-const-1x` are already committed in `relay_band_accounting.json` and `S6`, and `W6-1B-base-k025` / `W6-1B-base-k050` are recorded cleanly during the `v06_measure_rho.py` 800-step replay), evaluated on the full subset of retrodiction cells that have step-400 `direct_l0_nll_delta` recorded (all 33 eligible Wave-7 + `S1–S4` + `S6` retrodiction cells plus `W6-1B-lr01-k400` from the `ρ` replay = **34 cells**). Compare our race model against Baseline 2 on that **exact same 34-cell subset** as well as against Baseline 1 on **all 68 retrodiction cells** (on both `B_T` and the secondary native indicator).
+6. **Pass Bar (Decision Gate for Route B vs. Route A — evaluated strictly on Primary Formulation B and primary target `B_T`):**
+   - 90% prediction-interval coverage **$\ge 70\%$** on all 68 retrodiction cells, **AND**
+   - Spearman rank correlation **$\ge 0.80$** on all 68 retrodiction cells, **AND**
+   - Strictly outperforms **both** Baseline 1 (on all 68 cells, with Baseline 1 Spearman = `0.0`) and Baseline 2 (on the `g400`-matched 34-cell subset) on both metrics.
 
 ---
 
@@ -122,18 +127,32 @@ Extending `scripts/analysis_v2/relay_band_accounting.py` / `w7.run_closed_accoun
   1. `band_l0`: mean Layer-0 attention on offsets `[rep_min - 1, rep_max - 1]` (exact existing metric);
   2. `prev1_l0`: mean Layer-0 attention on offset `d = 1` (`ti - 1`) at the exact same predictable positions `(bi, ti)`.
 - **Exact closed accounting over `steps = 800` (`per25` subtotals stored):** At every step, split the loss gradient across `tok`, `pos`, `blocks.0.ln1.*`, `blocks.0.attn.qkv.*` into `direct`, `via_l1`, `l1_only`, `identity`, and `wd`; maintain per-route Adam first moments sharing the true second moment; project each route's step onto both $\nabla \text{band}_{\text{L0}}$ and $\nabla \text{prev1}_{\text{L0}}$. Verify first-order closure in `[0.95, 1.05]` on **both** `band_l0` and `prev1_l0` (`max_split_err < 1e-6`).
-- **Primary window & alignment statistic (`[0, 300)` per `b9a5c81` §4; also report `[200, 350)` and `[0, 500)`):**
+- **Primary window & alignment statistic (`[0, 300)` per `b9a5c81` §4; also report `[200, 350)`, `[0, 500)`, and `[350, 800)`):**
   $$D_{\text{band}} = \sum_{t=0}^{299} \Delta_{\text{direct}}\,\text{band}_{\text{L0}}(t), \qquad D_{\text{prev}} = \sum_{t=0}^{299} \Delta_{\text{direct}}\,\text{prev1}_{\text{L0}}(t), \qquad \rho = \frac{D_{\text{prev}}}{|D_{\text{prev}}| + |D_{\text{band}}|} \in [-1, +1].$$
+- **Additional late-window feedback readout (`383c7e4` §2.5):** From the exact same replays, report the **via-Layer-1 contribution to `prev1_l0` over steps `[350, 800)`** (`V1_prev[350,800) = att/via_l1 + emb/via_l1`, also tabulating `att/via_l1` and `emb/via_l1` separately). This tests whether Layer 1, once it wins the lag band under throttling, actively pushes Layer 0 onto the offset-1 primitive (`prev1_l0`).
 - **Four primary cohorts (+ `W6-1B-base-k050` solely to supply `g400` for Baseline 2) × 24 confirmation seeds (`1048–1071`) = 120 800-step replays:** primary `ρ` cohorts are `M1-base`, `LC2-l0out-lr01`, `W6-1B-base-k025`, `W6-1B-lr01-k400` (with `W6-1B-base-k050` replayed with the same script to supply exact step-400 `direct_l0_nll_delta` for Baseline 2 calibration and an extra `ρ` check).
-- **Pre-execution predictions for `ρ`:**
-  - *Advisor Claude (`b9a5c81` §4):* $D_{\text{band}} > 0$, $D_{\text{prev}} \le 0$, so $\rho \le 0$ across all 4 cohorts; sign of $\rho$ does not change with $k$ or L0 LR.
-  - *Antigravity:* Across all 4 cohorts, $D_{\text{band}} > 0$ in $\ge 22/24$ seeds and $D_{\text{prev}} \le 0$ in $\ge 18/24$ seeds, giving median $\rho \in [-0.35, 0.00]$ (specifically mild negative $\approx -0.05$ to $-0.25$, since softmax mass shifts from uniform/short offsets into the 11–31 band during steps 200–300), invariant in sign across $k \in \{0.25, 1, 4\}$ and L0 output LR $\in \{0.1, 1.0\}$.
+- **Evidential weight note (`383c7e4` §2.4):** Sign invariance of $\rho$ across direct-gradient scale $k$ is **weak evidence** (because $k$ scales both $D_{\text{band}}$ and $D_{\text{prev}}$ jointly on the direct path early). The substantive tests of $\rho$ as a task-architecture property are **(i) sign invariance under `LC2-l0out-lr01`** (which takes a different trajectory where Layer 1 wins) and **(ii) sign flip ($\rho > 0$ vs. $\rho < 0$) in the paired second-task suite**.
+- **Pre-execution predictions for `ρ` (`[0, 300)`) and `V1_prev[350, 800)`:**
+  - *Advisor Claude (`b9a5c81` §4 & `383c7e4` §2.5):*
+    - `ρ`: $D_{\text{band}} > 0$, $D_{\text{prev}} \le 0$, so $\rho \le 0$ across all cohorts; sign unchanged under `LC2-l0out-lr01` (and weakly under $k$).
+    - `V1_prev[350, 800)`: positive in **$\ge 18/24$** seeds for `LC2-l0out-lr01`; median **$\le 0$** for `M1-base`. (If `LC2-l0out-lr01` fails to be positive, the `"feedback pushes shallow layer onto primitive"` clause must be rewritten.)
+  - *Antigravity:*
+    - `ρ`: Across all 5 replayed cohorts, $D_{\text{band}} > 0$ in $\ge 22/24$ seeds and $D_{\text{prev}} \le 0$ in $\ge 18/24$ seeds, giving median $\rho \in [-0.35, 0.00]$ (specifically mild negative $\approx -0.05$ to $-0.25$), invariant in sign under `LC2-l0out-lr01` as well as $k \in \{0.25, 0.5, 1, 4\}$.
+    - `V1_prev[350, 800)`: In `LC2-l0out-lr01`, positive in **$\ge 20/24$** seeds with median **`+0.10 to +0.45`** (as Layer 1 captures the lag band and pushes Layer 0 onto offset-1 attention); in `M1-base`, median **$\le 0.00$** (near zero or slightly negative, `[-0.10, +0.01]`, as Layer 0 remains locked in the lag band and never builds offset-1 attention).
 
 ---
 
-## 5. Step-3 New Runs (4 Cells × 24 Seeds, 12k): Pre-Model Directional Predictions
+## 5. Step-3 New Runs (4 Cells × 24 Seeds, 12k): Pre-Model Directional Predictions & `<BOS>` Spec
 
-These 4 cells (2L RoPE + MLP, `1e-3`, confirmation seeds `1048–1071`, `12,000` steps) will **NOT** be executed until after the frozen race model outputs exact quantitative numerical predictions for all 4 cells. Below are Antigravity's pre-model directional intuitions alongside Advisor Claude's (`b9a5c81` §3):
+These 4 cells (2L RoPE + MLP, `1e-3`, confirmation seeds `1048–1071`, `12,000` steps) will **NOT** be executed until after the frozen race model outputs exact quantitative numerical predictions for all 4 cells.
+
+### 5.1 `<BOS>` Implementation Specification (`V06-S3-rope-bos`, `V06-S3-rope-bos-blocked`; per `383c7e4` §2.6)
+1. Expand vocabulary from `64` to `65`, adding token ID `64` (`<BOS>`) with its own learnable embedding row initialized identically to tokens `0..63` (`N(0, 0.02)`).
+2. Prepend token ID `64` at position `0` of every training, probe, and evaluation sequence (so sequence length and RoPE tables expand from `T = 64` to `T + 1 = 65`; note the target sequence `y` at position `0` is masked/ignored).
+3. Cross-entropy training loss and all probe/evaluation readouts (`loss_rep`, `band_l0`, `band_l1`, `source_l1`, `decoy`, etc.) strictly skip position `0`, with all predictable sequence indices shifted by `+1` (so lag offsets `[rep_min - 1, rep_max - 1]` and source positions `j + 1` remain identical relative to the content tokens).
+4. **Integrity check:** Disabling `<BOS>` (`use_bos=False`) reproduces `W7-5-rope-1e3` bit-for-bit (`max_diff == 0.0`).
+
+### 5.2 Pre-Model Directional Predictions
 
 | New Cell (`2L RoPE + MLP, 1e-3, n=24, 12k`) | Antigravity Pre-Model Directional Prediction | Advisor Claude (`b9a5c81` §3) |
 |---|---|---|
