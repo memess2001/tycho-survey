@@ -32,6 +32,7 @@ import argparse
 import json
 import math
 from dataclasses import dataclass
+from multiprocessing import Pool
 from pathlib import Path
 from typing import Any
 
@@ -452,6 +453,7 @@ def simulate_cell(
     z0: np.ndarray,
     z1: np.ndarray,
     record_steps: tuple[int, ...] = (),
+    need_hit70: bool = True,
 ) -> dict[str, Any]:
     """Simulate M trajectories of the coupled mutual-inhibition SDE with fixed common random numbers."""
     a0 = params["a0"]
@@ -464,6 +466,7 @@ def simulate_cell(
 
     u = spec.u_uniform()
     lu = _logit(u)
+    x0_hit70_thresh = _logit(0.70) - lu
     G = spec.g_reward()
     eps0_eff = (kappa_rope * (spec.eps0 / 0.50)) if spec.use_rope else 1.0
 
@@ -516,13 +519,13 @@ def simulate_cell(
         x1 = x1 + eta1 * (A1_t - c1_t * diff - lam * x1) * dt + sigma * math.sqrt(eta1 * dt) * z1[step_idx]
 
         t_end = int(round((step_idx + 1) * dt))
-        if hit70_step == -1 and t_end <= min(t_race, 1500):
-            if float(np.median(_sigmoid(lu + x0))) >= 0.70:
+        if need_hit70 and hit70_step == -1 and t_end <= min(t_race, 1500):
+            if float(np.median(x0)) >= x0_hit70_thresh:
                 hit70_step = t_end
         if t_end in rec_set:
             curves[t_end] = (
-                float(np.median(_sigmoid(lu + x0))),
-                float(np.median(_sigmoid(lu + x1))),
+                float(_sigmoid(np.array(lu + float(np.median(x0))))),
+                float(_sigmoid(np.array(lu + float(np.median(x1))))),
             )
 
     b0_end = _sigmoid(lu + x0)
@@ -561,6 +564,37 @@ def _unpack_params(theta: np.ndarray, formulation: str) -> dict[str, float]:
     }
 
 
+def _fit_one_start(args: tuple[str, list[CellSpec], dict[str, Any], dict[str, dict[int, tuple[float, float]]], np.ndarray, np.ndarray, list[tuple[float, float]], list[float]]) -> tuple[float, np.ndarray]:
+    formulation, cal_specs, outcomes, cal_anchors, z0, z1, log_bounds, init_lin = args
+
+    def objective(theta: np.ndarray) -> float:
+        for val, (lo, hi) in zip(theta, log_bounds):
+            if val < lo or val > hi:
+                return 1e9 + float(sum((max(0.0, lo - v) + max(0.0, v - hi)) ** 2 for v, (lo, hi) in zip(theta, log_bounds))) * 1e4
+        p = _unpack_params(theta, formulation)
+        nll = 0.0
+        sq_errs: list[float] = []
+        for sp in cal_specs:
+            sim = simulate_cell(sp, p, formulation, z0, z1, record_steps=ANCHOR_STEPS, need_hit70=False)
+            ph = min(max(sim["p_hat"], 1e-6), 1.0 - 1e-6)
+            k = outcomes[sp.cell_id]["obs_bt"]
+            n = outcomes[sp.cell_id]["n"]
+            log_comb = float(gammaln(n + 1) - gammaln(k + 1) - gammaln(n - k + 1))
+            nll -= log_comb + k * math.log(ph) + (n - k) * math.log(1.0 - ph)
+            for s, (b0_obs, b1_obs) in cal_anchors[sp.cell_id].items():
+                b0_pred, b1_pred = sim["curves"][s]
+                sq_errs.append((b0_pred - b0_obs) ** 2)
+                sq_errs.append((b1_pred - b1_obs) ** 2)
+        mse = float(np.mean(sq_errs))
+        return nll + 5.0 * mse
+
+    x0 = np.log(np.array(init_lin, dtype=np.float64))
+    r1 = minimize(objective, x0, method="Powell", bounds=log_bounds, options={"maxfev": 2500, "ftol": 1e-3, "xtol": 1e-3})
+    r2 = minimize(objective, r1.x, method="Nelder-Mead", options={"maxfev": 1500, "xatol": 1e-3, "fatol": 1e-3})
+    cand = r2 if r2.fun < r1.fun else r1
+    return float(cand.fun), np.array(cand.x, dtype=np.float64)
+
+
 def fit_formulation(
     formulation: str,
     cal_specs: list[CellSpec],
@@ -569,7 +603,7 @@ def fit_formulation(
     z0: np.ndarray,
     z1: np.ndarray,
 ) -> dict[str, Any]:
-    """Fit strictly on the 5 calibration cells from 8 deterministic initial guesses."""
+    """Fit strictly on the 5 calibration cells from 8 deterministic initial guesses (parallelized)."""
     if formulation == "B":
         bounds_lin = [
             (1e-4, 0.5),   # a0
@@ -611,39 +645,14 @@ def fit_formulation(
         ]
 
     log_bounds = [(math.log(lo), math.log(hi)) for lo, hi in bounds_lin]
+    z0_cal = z0[:205]
+    z1_cal = z1[:205]
+    work = [(formulation, cal_specs, outcomes, cal_anchors, z0_cal, z1_cal, log_bounds, init) for init in inits_lin]
+    with Pool(8) as pool:
+        results = pool.map(_fit_one_start, work)
 
-    def objective(theta: np.ndarray) -> float:
-        for val, (lo, hi) in zip(theta, log_bounds):
-            if val < lo or val > hi:
-                return 1e9 + float(sum((max(0.0, lo - v) + max(0.0, v - hi)) ** 2 for v, (lo, hi) in zip(theta, log_bounds))) * 1e4
-        p = _unpack_params(theta, formulation)
-        nll = 0.0
-        sq_errs: list[float] = []
-        for sp in cal_specs:
-            sim = simulate_cell(sp, p, formulation, z0, z1, record_steps=ANCHOR_STEPS)
-            ph = min(max(sim["p_hat"], 1e-6), 1.0 - 1e-6)
-            k = outcomes[sp.cell_id]["obs_bt"]
-            n = outcomes[sp.cell_id]["n"]
-            log_comb = float(gammaln(n + 1) - gammaln(k + 1) - gammaln(n - k + 1))
-            nll -= log_comb + k * math.log(ph) + (n - k) * math.log(1.0 - ph)
-            for s, (b0_obs, b1_obs) in cal_anchors[sp.cell_id].items():
-                b0_pred, b1_pred = sim["curves"][s]
-                sq_errs.append((b0_pred - b0_obs) ** 2)
-                sq_errs.append((b1_pred - b1_obs) ** 2)
-        mse = float(np.mean(sq_errs))
-        return nll + 5.0 * mse
-
-    best_res = None
-    for idx, init_lin in enumerate(inits_lin):
-        x0 = np.log(np.array(init_lin, dtype=np.float64))
-        r1 = minimize(objective, x0, method="Powell", bounds=log_bounds, options={"maxiter": 600, "ftol": 1e-4, "xtol": 1e-4})
-        r2 = minimize(objective, r1.x, method="Nelder-Mead", options={"maxiter": 800, "xatol": 1e-4, "fatol": 1e-4})
-        cand = r2 if r2.fun < r1.fun else r1
-        if best_res is None or cand.fun < best_res.fun:
-            best_res = cand
-
-    assert best_res is not None
-    best_params = _unpack_params(best_res.x, formulation)
+    best_fun, best_x = min(results, key=lambda t: t[0])
+    best_params = _unpack_params(best_x, formulation)
 
     # Compute exact breakdown on calibration cells
     cal_eval = []
@@ -676,7 +685,7 @@ def fit_formulation(
     return {
         "formulation": formulation,
         "params": best_params,
-        "objective": float(best_res.fun),
+        "objective": float(best_fun),
         "cal_nll": float(nll),
         "cal_curve_rmse": float(math.sqrt(np.mean(sq_errs))),
         "calibration_fit": cal_eval,
