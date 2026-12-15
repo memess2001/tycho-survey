@@ -84,15 +84,16 @@ def _make_job(cohort: dict[str, Any], seed: int) -> dict[str, Any]:
         "rep_min": 12,
         "rep_max": 32,
         "p_repeat": 1.0,
+        "layout": "single",
+        "probe_size": 128,
+        "data_seed": int(seed),
     }
     train = {
         "steps": 12_000,
         "batch_size": 32,
         "optimizer": "adamw",
         "lr": 1e-3,
-        "beta1": 0.9,
-        "beta2": 0.99,
-        "weight_decay": 0.01,
+        "weight_decay": 0.1,
         "warmup_steps": 200,
         "lr_schedule": "constant",
     }
