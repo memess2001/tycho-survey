@@ -1,37 +1,38 @@
 # v0.6 Slimming Delivery Audit: Per-Section Word Counts & `v0.5.1 → v0.6` Coverage Map (2026-12-15)
 
-- **Plan executed:** `notes/v06_slimming_plan_2026-12-15.md` (`25b9c0a`, Advisor Claude).
+- **Plan executed:** `notes/v06_slimming_plan_2026-12-15.md` (`25b9c0a`, Advisor Claude) and post-review revision `notes/v06_draft_check_2026-12-15.md` (`63bc7f2`, Advisor Claude).
 - **Deliverables:**
   - Manuscript: `docs/paper_relay/draft_v6.md` (`docs/paper_relay/draft_v5.md` and `docs/paper_relay/paper_relay_draft_v05.pdf` untouched).
-  - Rendered PDF & HTML: `docs/paper_relay/paper_relay_draft_v06.pdf` (31 pages: 12 pages main body + 1 page References + 18 pages Appendices A–I) and `docs/paper_relay/paper_relay_draft_v06.html`.
+  - Rendered PDF & HTML: `docs/paper_relay/paper_relay_draft_v06.pdf` (32 pages: 13 pages main body + 1 page References + 18 pages Appendices A–I) and `docs/paper_relay/paper_relay_draft_v06.html`.
   - Figure generator & 4 regenerated main-body figures: `scripts/analysis_v2/make_relay_paper_figures_v6.py` → `docs/paper_relay/figures/fig_v6_{1_concept_summary,2_precursor_accounting_feedback,3_causal_interventions,4_regimes_boundaries}.png` (existing `fig_relay_mechanism_causal.png` and `fig_v5_throttling_horizon_r1.png` retained untouched for Appendices A and C).
 
 ---
 
-## 1. Per-Section Word Count Audit vs. Plan Targets (`notes/v06_slimming_plan_2026-12-15.md` §2)
+## 1. Per-Section Word Count Audit vs. Plan Targets (`notes/v06_slimming_plan_2026-12-15.md` §2, Post-`63bc7f2` Revision)
 
-*(Counts use whitespace-delimited tokens `re.findall(r"\S+", ...)`: **All** includes tables and figure captions inside each section, matching Advisor Claude's counting convention on `v0.5.1`; **Prose** excludes markdown tables and image tags.)*
+*(Counts use whitespace-delimited tokens `re.findall(r"\S+", ...)`: **Prose (no tables/captions)** matches Advisor Claude's counting convention in `63bc7f2`; **Prose (incl. captions)** excludes tables and image tags; **All** includes tables and figure captions.)*
 
-| Section (`draft_v6.md`) | All Words | Prose Words | Plan Target | Diff (All vs. Target) |
+| Section (`draft_v6.md`) | Prose (no tables/caps) | Prose (incl. caps) | All Words | Plan Target |
 |---|---:|---:|---:|---:|
-| Abstract | `198` | `198` | `200` | `-2` |
-| 1. Introduction *(incl. Fig. 1 caption ~138w)* | `719` | `709` | `600` | `+119` *(~571 prose)* |
-| 2. Setup | `909` | `909` | `900` | `+9` |
-| 3. Mechanism: A Two-Layer Race *(incl. Fig. 2, Table 1)* | `1,665` | `1,476` | `1,700` | `-35` |
-| 4. Causal Tests *(incl. Fig. 3, Table 2)* | `1,540` | `1,222` | `1,500` | `+40` |
-| 5. Boundaries and Negative Results *(incl. Fig. 4, Table 3)* | `870` | `721` | `800` | `+70` |
-| 6. Discussion | `370` | `370` | `400` | `-30` |
-| 7. Related Work | `430` | `430` | `450` | `-20` |
-| 8. Limitations | `263` | `263` | `300` | `-37` |
-| **Total Main Body (`Abstract` – `§8`)** | **`6,964`** | **`6,298`** | **`~6,850`** | **`+114` (within `6,500–7,000`)** |
-| References | `626` | `626` | — | — |
-| Appendices A–I | `6,645` | — | — | Full data archive (0 data dropped) |
+| Abstract *(+ compensation clause)* | `218` | `218` | `218` | `200` |
+| 1. Introduction *(incl. Fig. 1)* | `587` | `729` | `739` | `600` |
+| 2. Setup *(+ 4 defined symbols & accurate registration record)* | `1,027` | `1,027` | `1,027` | `900` |
+| 3. Mechanism: A Two-Layer Race *(incl. Fig. 2, Table 1; §3.3 step readouts → App. B.2)* | `1,252` | `1,434` | `1,628` | `1,700` |
+| 4. Causal Tests *(incl. Fig. 3, Table 2; §4.3 step readouts → App. D)* | `1,157` | `1,325` | `1,687` | `1,500` |
+| 5. Boundaries and Negative Results *(incl. Fig. 4, Table 3)* | `652` | `747` | `909` | `800` |
+| 6. Discussion | `443` | `443` | `443` | `400` |
+| 7. Related Work | `446` | `446` | `446` | `450` |
+| 8. Limitations | `278` | `278` | `278` | `300` |
+| **Total Main Body (`Abstract` – `§8`)** | **`6,060`** | **`6,647`** | **`7,375`** | **`~6,850`** |
+| References | `628` | `628` | `628` | — |
+| Appendices A–I | — | — | `7,108` | Full data archive (0 data dropped) |
 
 ### Automated Compliance Checks (`draft_v6.md` & `paper_relay_draft_v06.html`)
 
-- **Internal experiment IDs in main body (`Abstract`–`§8`):** **`0`** hits across `Wave \d+`, `Phase [12]`, `S[1-6]`, `W\d+-`, `LC\d+`, `M1`, `M2[ab]`, `A1-6`, `D1-`, `R1-`, `V06-`, `ExpA`, `CA-`, `L1A-`, `W7S-`. All 4 regenerated main-body figures also use plain-English labels. Full mapping is in **Appendix I**.
+- **Internal experiment IDs in main body (`Abstract`–`§8`):** **`0`** hits across `Wave \d+`, `Phase [12]`, `S[1-6]`, `W\d+-`, `LC\d+`, `M1`, `M2[ab]`, `A1-6`, `D1-`, `R1-`, `V06-`, `ExpA`, `CA-`, `L1A-`, `W7S-`. All 4 regenerated main-body figures also use plain-English labels (Fig. 1B x-axis `0–100%`; Fig. 2B/3C/4A code names removed). Full mapping is in **Appendix I**.
+- **Readability pass (`63bc7f2` §3):** **`0`** Markdown backticks and **`0`** HTML `<code>` tags in main body (`Abstract`–`§8`, down from 609); **`0`** raw code variable names in main body (replaced by four defined §2.1 symbols $B_T$, $b_0(t)/b_1(t)$, $t_{70}$, $\varepsilon_0(t)$ and plain prose); **`0`** `ODE`/`SDE` occurrences anywhere in `draft_v6.md` (unified to *"minimal two-variable stochastic race model"*); step-by-step readouts from §3.3 and §4.3 item 4 moved intact to **Appendices B.2 and D**.
 - **Banned / overstated terms in main body:** **`0`** hits (`!`, `sharp`, `cleanly`, `honest`, `decisive`, `proves`, `governs`, `zero-bias`). Title uses narrow Option B (*"An Early Race for a Positional Shortcut Selects the Circuit in Small Transformers"*), with Option A recorded in the top banner for author / Prof. Sugiyama choice; zero `"principle"` or `"Residual Transformers"`.
-- **HTML / PDF math & figure rendering:** **`0`** raw LaTeX backslashes, **`0`** unrendered `$`, **`6/6`** figures verified present and visually inspected across all 31 rendered PDF pages.
+- **HTML / PDF math & figure rendering:** **`0`** backslashes of any kind in HTML `<body>`, **`0`** unrendered `$`, **`0`** unescaped `<BOS>` tags, **`6/6`** figures verified present and visually inspected across the 32 rendered PDF pages.
 
 ---
 
@@ -64,5 +65,5 @@
 | App. A.2 Inventory, prefix checks, Holm, thresholds (L318–L329) | `4,920` runs, 4 Holm families, 12 thresholds, tooling | **Appendix G** (updated to `5,256` runs, 6 Holm families, v0.6 commits & threshold ranges) | Expanded |
 | **NEW (v0.6):** `ρ` & conditional `V1_prev[350, 800)` | `v06_rho_measurement.json` (`120` exact-M1 replays) | **§3.3** (conditional `V1_prev`) + **§5** (`ρ ≈ -0.05` invariant) + **Appendix B.3** | Newly integrated |
 | **NEW (v0.6):** RoPE compensation, `<BOS>`, `<BOS>`-demean | `v06_step3_rope_results.json` (`96` runs), `v06_bos_demean_results.json` (`48` runs) | **§4.3** + **Fig. 1B** + **Fig. 3B–C** + **Table 2** + **Table 3** + **§6 Discussion** + **Appendix G & I** | Newly integrated |
-| **NEW (v0.6):** Quantitative 2-state race ODE negative result | `v06_race_model_retrodiction.json` (`68` retro + `37` excluded + `4` blind) | **Abstract**, **§1**, **§5** (1 paragraph), **§6 Discussion**, **Appendix F.1** (equations, fits, scorecards, all 68 cells in Tables F1a–c, post-hoc `φ1`/NLL:MSE diagnosis) | Newly integrated |
+| **NEW (v0.6):** Quantitative 2-state stochastic race model negative result | `v06_race_model_retrodiction.json` (`68` retro + `37` excluded + `4` blind) | **Abstract**, **§1**, **§5** (1 paragraph), **§6 Discussion**, **Appendix F.1** (equations, fits, scorecards, all 68 cells in Tables F1a–c, post-hoc `φ1`/NLL:MSE diagnosis) | Newly integrated |
 | **NEW (v0.6):** Experiment A alignment `ρ` sign-flip negative result | `v06_expA_rho_confirm.json` (`48` replays), `v06_expA_results.json` (`192` runs) | **Abstract**, **§1**, **§5** (1 paragraph + **Table 3** 6-row summary, disclosing recursive `o = 1` design flaw), **§6 Discussion**, **Appendix F.2** (all 8 cells, frozen + secondary `0.40/0.85`, `loss_rule`, 6-test Holm, post-hoc dissection) | Newly integrated |
