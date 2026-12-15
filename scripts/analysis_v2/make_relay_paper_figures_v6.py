@@ -141,7 +141,7 @@ def make_fig1():
         ("4L Abs blocked vs. base (n=48)", s5["cells"]["W7S-S5-4L-blocked"]["bt_all"], 48, BLUE, "41T vs 23T"),
         ("L0-out LR ×0.1 (fresh, n=48)", w6["cells"]["W6-1A-l0out-lr01"]["bt_all"], 48, TEAL, "46T, 2R"),
         ("LR ×0.1 + dir grad ×4 (n=48)", w7["cells"]["W7-2-lr01-k400"]["bt_all"], 48, ORANGE, "48R"),
-        ("LR ×0.1 + stop L1→L0 (n=24)", w7["cells"]["W7-1-lr01-stopL1"]["bt_all"], 24, ORANGE, "24R"),
+        ("LR ×0.1, L1→L0 cut (n=24)", w7["cells"]["W7-1-lr01-stopL1"]["bt_all"], 24, ORANGE, "24R"),
         ("RoPE + 1× const handle (n=24)", s6["cells"]["W7S-S6-rope-const-1x"]["bt_all"], 24, ORANGE, "vs 18T base"),
         ("RoPE + 1× handle + block (n=24)", s6["cells"]["W7S-S6-rope-const-1x-blocked"]["bt_all"], 24, TEAL, "23T, 1R"),
         ("RoPE + <BOS> (n=24)", v6s3["cells"]["V06-S3-rope-bos"]["bt"], 24, ORANGE, "21R"),
@@ -153,14 +153,20 @@ def make_fig1():
     ax2.barh(y, pcts, color=cols, height=0.64, edgecolor=INK, linewidth=0.55)
     ax2.set_yticks(y)
     ax2.set_yticklabels([lbl for lbl, *_ in items], fontsize=7.5)
-    ax2.set_xlim(0, 152)
+    ax2.set_xlim(0, 100)
+    ax2.set_xticks([0, 20, 40, 60, 80, 100])
     ax2.set_xlabel("Textbook induction pass rate $B_T$ (%)")
     ax2.set_title("(B) Causal tests: direct path, feedback, and RoPE handles", loc="left", pad=8)
     ax2.axvline(50, color=GRAY_LIGHT, ls=":", lw=0.9, zorder=0)
     ax2.axhline(3.5, color=GRAY_LIGHT, ls="--", lw=0.8)
     for yi, pct, (_, k, n, _, tag) in zip(y, pcts, items):
-        ax2.text(pct + 2.2, yi, f"{k}/{n} ({pct:.0f}%) [{tag}]", va="center", ha="left",
-                 fontsize=7.2, fontweight="bold" if (pct >= 75 or k <= 2) else "normal", color=INK)
+        txt_lbl = f"{k}/{n} ({pct:.0f}%) [{tag}]"
+        if pct >= 55.0:
+            ax2.text(pct - 1.8, yi, txt_lbl, va="center", ha="right",
+                     fontsize=7.1, fontweight="bold", color="white")
+        else:
+            ax2.text(pct + 1.8, yi, txt_lbl, va="center", ha="left",
+                     fontsize=7.1, fontweight="bold" if k <= 2 else "normal", color=INK)
 
     fig.savefig(OUT / "fig_v6_1_concept_summary.png", dpi=250, bbox_inches="tight")
     plt.close(fig)
@@ -217,7 +223,7 @@ def make_fig2():
         ("Width 128 [250–400]", "CA-M2b", 250, 400),
         ("Pure attn [175–425]", "CA-A16", 175, 425),
         ("LR ×0.1 [350–500]", "CA-LC2-lr01", 350, 500),
-        ("LR×0.1 stopL1 [350–500]", "CA-W7-1-lr01-stopL1", 350, 500),
+        ("LR×0.1, L1→L0 cut [350–500]", "CA-W7-1-lr01-stopL1", 350, 500),
         ("RoPE 1e-3 [200–500]", "CA-3A-rope-1e3", 200, 500),
     ]
     x = np.arange(len(cohorts))
@@ -229,10 +235,10 @@ def make_fig2():
     ax2.axhline(0, color=INK, lw=0.8)
     ax2.bar(x - w / 2, d_vals, width=w, color=ORANGE, edgecolor=INK, lw=0.5, label="Direct path ($d \\to \\mathrm{LN}_f$)")
     ax2.bar(x + w / 2, v_vals, width=w, color=BLUE, edgecolor=INK, lw=0.5, label="Via Layer 1 ($d \\to \\mathrm{L1}$)")
-    ax2.plot(x, a_vals, "D", color=INK, ms=4.0, zorder=5, label="Actual $\\Delta\\,\\mathrm{band}_{\\mathrm{L0}}$")
+    ax2.plot(x, a_vals, "D", color=INK, ms=4.0, zorder=5, label="Actual $\\Delta b_0$")
     ax2.set_xticks(x)
     ax2.set_xticklabels([lbl for lbl, *_ in cohorts], fontsize=7.0, rotation=28, ha="right")
-    ax2.set_ylabel("First-order contribution to $\\Delta\\,\\mathrm{band}_{\\mathrm{L0}}$")
+    ax2.set_ylabel("First-order contribution to $\\Delta b_0$")
     ax2.set_title("(B) Closed band accounting (closure 0.99–1.01)", loc="left")
     ax2.legend(frameon=True, facecolor="white", edgecolor="none", framealpha=0.88, loc="lower right", fontsize=7.1)
 
@@ -357,14 +363,14 @@ def make_fig3():
         ("+ <BOS>\nopen", v6s3["cells"]["V06-S3-rope-bos"]["bt"], 24, ORANGE),
         ("+ <BOS>\nblocked", v6s3["cells"]["V06-S3-rope-bos-blocked"]["bt"], 24, TEAL),
         ("<BOS>\nzero-mean", v6bd["cells"]["V06-BOS-demean"]["bt"], 24, ORANGE_LIGHT),
-        ("<BOS> zm\n+ blocked", v6bd["cells"]["V06-BOS-demean-blocked"]["bt"], 24, TEAL),
+        ("<BOS> zero-m.\n+ blocked", v6bd["cells"]["V06-BOS-demean-blocked"]["bt"], 24, TEAL),
     ]
     xc = np.arange(len(items_c))
     vc = [100 * k / n for _, k, n, _ in items_c]
     ax3.bar(xc, vc, color=[c for *_, c in items_c], width=0.62, edgecolor=INK, lw=0.55)
     ax3.axvline(2.5, color=GRAY_LIGHT, ls="--", lw=0.9)
     ax3.text(1.0, 113, "Standard <BOS>", ha="center", fontsize=6.9, color=INK, fontweight="bold")
-    ax3.text(3.5, 113, "Zero-mean tok*", ha="center", fontsize=6.9, color="#9C3F14", fontweight="bold")
+    ax3.text(3.5, 113, "Zero-mean tokens*", ha="center", fontsize=6.9, color="#9C3F14", fontweight="bold")
     ax3.annotate(
         "LN1 bias\nrebuilds\nhandle >1k",
         xy=(3.0, 44.5), xytext=(3.0, 72), ha="center", fontsize=6.6, color="#7C2D12",
@@ -412,21 +418,21 @@ def make_fig4():
         return t, rel, solo, oth
 
     order_specs = [
-        ("Base k=0.25", "CA-1B-base-k025", w6, "W6-1B-base-k025"),
-        ("Joint ×0.5", "CA-M1-both05", p2, "M1-both05"),
-        ("LR ×0.1", "CA-LC2-lr01", w1, "LC2-l0out-lr01"),
-        ("Base k=0.5", "CA-1B-base-k050", w6, "W6-1B-base-k050"),
-        ("Win 0–300", "CA-W4-win0300", w4, "W4-win-0-300"),
-        ("LR ×0.25", "CA-LC2-lr025", w2, "LC2-l0out-lr025"),
-        ("Win 300–600", "CA-W4-win300600", w4, "W4-win-300-600"),
-        ("Default base", "CA-M1-base", p2, "M1-base"),
-        ("LR×0.1 stopL1", "CA-W7-1-lr01-stopL1", w7, "W7-1-lr01-stopL1"),
-        ("Fresh base (48)", "CA-1A-base48", w6, "W6-1A-base"),
-        ("LR×0.1 k=4", "CA-1B-lr01-k400", w6, "W6-1B-lr01-k400"),
-        ("LR×0.1 k=10", "CA-1B-lr01-k1000", w6, "W6-1B-lr01-k1000"),
-        ("Win 0–300 k=4", "CA-1B-win0300-k400", w6, "W6-1B-win0300-k400"),
-        ("Base k=2", "CA-1B-base-k200", w6, "W6-1B-base-k200"),
-        ("Base stopL1", "CA-W7-1-base-stopL1", w7, "W7-1-base-stopL1"),
+        ("Baseline, k=0.25", "CA-1B-base-k025", w6, "W6-1B-base-k025"),
+        ("Joint scale ×0.5", "CA-M1-both05", p2, "M1-both05"),
+        ("L0-out LR ×0.1", "CA-LC2-lr01", w1, "LC2-l0out-lr01"),
+        ("Baseline, k=0.5", "CA-1B-base-k050", w6, "W6-1B-base-k050"),
+        ("Window 0–300", "CA-W4-win0300", w4, "W4-win-0-300"),
+        ("L0-out LR ×0.25", "CA-LC2-lr025", w2, "LC2-l0out-lr025"),
+        ("Window 300–600", "CA-W4-win300600", w4, "W4-win-300-600"),
+        ("Default baseline", "CA-M1-base", p2, "M1-base"),
+        ("LR ×0.1, L1→L0 cut", "CA-W7-1-lr01-stopL1", w7, "W7-1-lr01-stopL1"),
+        ("Fresh baseline (48)", "CA-1A-base48", w6, "W6-1A-base"),
+        ("LR ×0.1, k=4", "CA-1B-lr01-k400", w6, "W6-1B-lr01-k400"),
+        ("LR ×0.1, k=10", "CA-1B-lr01-k1000", w6, "W6-1B-lr01-k1000"),
+        ("Window 0–300, k=4", "CA-1B-win0300-k400", w6, "W6-1B-win0300-k400"),
+        ("Baseline, k=2", "CA-1B-base-k200", w6, "W6-1B-base-k200"),
+        ("Baseline, L1→L0 cut", "CA-W7-1-base-stopL1", w7, "W7-1-base-stopL1"),
     ]
     rows_a = []
     for lbl, ca_k, rd, cid in order_specs:
@@ -484,7 +490,7 @@ def make_fig4():
             ax2.text(xi + w / 2, su / 24 * 100 + 2.2, f"{su}U", ha="center", fontsize=6.4, color=PLUM, fontweight="bold")
     ax2.axvline(3.5, color=INK, ls="--", lw=0.85)
     ax2.axvline(5.5, color=GRAY, ls=":", lw=0.9)
-    ax2.text(1.5, 113, "rep_max=32: blk ≤ 2R", ha="center", fontsize=6.9, color=BLUE_DARK, fontweight="bold")
+    ax2.text(1.5, 113, "max len = 32: blk ≤ 2R", ha="center", fontsize=6.9, color=BLUE_DARK, fontweight="bold")
     ax2.text(4.5, 114, "Narrow\nbypass", ha="center", va="top", fontsize=6.6, color=PLUM, fontweight="bold")
     ax2.text(6.5, 114, "Density\n(12,32)", ha="center", va="top", fontsize=6.6, color=PLUM, fontweight="bold")
     ax2.set_xticks(xr)
