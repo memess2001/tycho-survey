@@ -23,6 +23,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CKPT_DIR = REPO_ROOT / "docs" / "results" / "v3_stage1_handle" / "checkpoints"
 OUT_PNG = REPO_ROOT / "docs" / "results" / "v3_stage1_handle" / "fig_v3_handle_probe_3families.png"
+OUT_4CURVES_PNG = REPO_ROOT / "docs" / "results" / "v3_stage1_handle" / "fig_v3_handle_probe_4curves.png"
 
 
 def parse_step(rev: str) -> int:
@@ -351,7 +352,139 @@ def main() -> None:
 
     OUT_PNG.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUT_PNG, dpi=220)
+    plt.close(fig)
     print(f"Saved figure: {OUT_PNG}")
+
+    # =========================================================================
+    # SECOND FIGURE: Exact 4-curve 3-family comparison (eps0, H, S_h, I_pos)
+    # =========================================================================
+    fig2, axes2 = plt.subplots(2, 2, figsize=(13.6, 9.0), dpi=220)
+    plt.subplots_adjust(left=0.065, right=0.98, top=0.90, bottom=0.08, wspace=0.24, hspace=0.33)
+
+    # Helper to plot 3 families with Pythia scale ladder + intact seeds faint
+    def plot_family_metric(ax_obj, getter_core, getter_alt=None, getter_rand=None,
+                           ylabel="", title="", log_y=False, ylim=None, show_legend=False, legend_loc="upper left"):
+        for base, members, col, label in [
+            ("pythia-70m", ["pythia-70m", "pythia-70m-seed1", "pythia-70m-seed2", "pythia-70m-seed3"], c_p70, "Pythia-70M (4 seeds)"),
+            ("pythia-160m", ["pythia-160m", "pythia-160m-seed1", "pythia-160m-seed2", "pythia-160m-seed3"], c_p160, "Pythia-160M (4 seeds)"),
+            ("pythia-410m", ["pythia-410m", "pythia-410m-seed1", "pythia-410m-seed2"], c_p410, "Pythia-410M (3 intact)"),
+        ]:
+            for m in members:
+                xs = [tok_x(d["_tokB"]) for d in ckpts[m]]
+                ys = [getter_core(d) for d in ckpts[m]]
+                if m == base:
+                    ax_obj.plot(xs, ys, color=col, lw=1.7, label=label, zorder=4)
+                else:
+                    ax_obj.plot(xs, ys, color=col, lw=0.85, alpha=0.32, zorder=2)
+
+        for lbl, col, name, mk in [
+            ("pythia-1b", c_p1b, "Pythia-1B", "^"),
+            ("OLMo-1B-0724-hf", c_o1, "OLMo-1B", "o"),
+            ("OLMo-2-0425-1B", c_o2, "OLMo-2-1B", "s"),
+        ]:
+            xs = [tok_x(d["_tokB"]) for d in ckpts[lbl]]
+            ys_c = [getter_core(d) for d in ckpts[lbl]]
+            ax_obj.plot(xs, ys_c, color=col, lw=2.3, marker=mk, ms=3.0, markevery=2, label=f"{name} ($D_{{\\mathrm{{core}}}}$)", zorder=5)
+            if getter_alt is not None:
+                ys_a = [getter_alt(d) for d in ckpts[lbl]]
+                ax_obj.plot(xs, ys_a, color=col, lw=1.2, ls="--", alpha=0.70, zorder=3)
+            if getter_rand is not None:
+                ys_r = [getter_rand(d) for d in ckpts[lbl]]
+                ax_obj.plot(xs, ys_r, color=col, lw=1.2, ls=":", alpha=0.75, zorder=3)
+
+        ax_obj.axvline(300.0, color="#aaaaaa", ls=":", lw=1.0, zorder=1)
+        ax_obj.set_xscale("log")
+        ax_obj.set_xlim(0.045, 5500)
+        if log_y:
+            ax_obj.set_yscale("log")
+        if ylim is not None:
+            ax_obj.set_ylim(*ylim)
+        ax_obj.set_xticks([0.05, 1, 10, 100, 300, 1000, 4000])
+        ax_obj.set_xticklabels(["0", "1B", "10B", "100B", "300B", "1T", "4T"])
+        ax_obj.set_xlabel("Training tokens (log scale; 0B at 0.05B)")
+        ax_obj.set_ylabel(ylabel)
+        ax_obj.set_title(title)
+        if show_legend:
+            ax_obj.legend(loc=legend_loc, frameon=True, framealpha=0.92, edgecolor="#dddddd", fontsize=7.6)
+        ax_obj.grid(True, which="major", alpha=0.22, lw=0.6)
+
+    # Panel A: eps0
+    plot_family_metric(
+        axes2[0, 0],
+        lambda d: d["batches"]["D_core_bos"]["input_handle"]["eps0_int_unbiased"],
+        lambda d: d["batches"]["D_alt_bos"]["input_handle"]["eps0_int_unbiased"],
+        ylabel=r"Input constant share $\hat{\varepsilon}_0^{\mathrm{int}}$",
+        title="A. Input-Space Handle $\\hat{\\varepsilon}_0^{\\mathrm{int}}(t)$ (Solid: $D_{\\mathrm{core}}$, Dashed: $D_{\\mathrm{alt}}$)",
+        ylim=(-0.004, 0.125),
+        show_legend=True,
+        legend_loc="upper left",
+    )
+    axes2[0, 0].axhline(0.05, color="#888888", ls="--", lw=0.9)
+    axes2[0, 0].text(0.06, 0.0525, "P1 threshold (0.05)", fontsize=7.4, color="#555555")
+
+    # Panel B: H(t)
+    plot_family_metric(
+        axes2[0, 1],
+        lambda d: max(d["batches"]["D_core_bos"]["qk_and_attn"]["H_mean"], 1e-5),
+        lambda d: max(d["batches"]["D_alt_bos"]["qk_and_attn"]["H_mean"], 1e-5),
+        ylabel=r"Q/K handle amplitude $H(t)$ (log scale)",
+        title="B. Q/K Handle Amplitude $H(t)$ (Solid: $D_{\\mathrm{core}}$, Dashed: $D_{\\mathrm{alt}}$)",
+        log_y=True,
+        ylim=(5e-6, 6.0),
+        show_legend=False,
+    )
+    axes2[0, 1].axhline(0.01, color="#888888", ls="--", lw=0.9)
+    axes2[0, 1].text(0.06, 0.013, "P3a inclusion floor ($H=0.01$)", fontsize=7.4, color="#555555")
+
+    # Panel C: S_h(t)
+    plot_family_metric(
+        axes2[1, 0],
+        lambda d: min(d["batches"]["D_core_bos"]["qk_and_attn"]["S_h"], 1.25),
+        lambda d: min(d["batches"]["D_alt_bos"]["qk_and_attn"]["S_h"], 1.25),
+        ylabel=r"Real-text handle share $S_h(t)$ ($\Delta \in [1,31]$)",
+        title="C. Handle-Explainable Share $S_h(t)$ (Solid: $D_{\\mathrm{core}}$, Dashed: $D_{\\mathrm{alt}}$)",
+        ylim=(-0.04, 1.28),
+        show_legend=False,
+    )
+    axes2[1, 0].axhline(0.50, color="#888888", ls="--", lw=0.9)
+    axes2[1, 0].axhline(1.00, color="#999999", ls=":", lw=0.9)
+    axes2[1, 0].text(0.06, 0.52, "P3b threshold ($S_h=0.50$)", fontsize=7.4, color="#555555")
+    axes2[1, 0].annotate(
+        "OLMo-2 @ 21B:\n$D_{\\mathrm{core}}$ 0.66 vs $D_{\\mathrm{alt}}$ 0.26\n(then $\\geq 0.94$ to 4T)",
+        xy=(21.0, 0.263), xytext=(60.0, 0.14),
+        arrowprops=dict(arrowstyle="->", color=c_o2, lw=1.0),
+        fontsize=7.3, color="#1c5c1c",
+        bbox=dict(boxstyle="round,pad=0.25", fc="#f3fbf3", ec=c_o2, lw=0.8),
+    )
+
+    # Panel D: I_pos_nonbos_l0(t) (real core solid + random dotted for 1B models)
+    plot_family_metric(
+        axes2[1, 1],
+        lambda d: d["batches"]["D_core_bos"]["qk_and_attn"]["I_pos_nonbos_l0"],
+        getter_alt=None,
+        getter_rand=lambda d: d["batches"]["D_rand_bos"]["qk_and_attn"]["I_pos_nonbos_l0"],
+        ylabel=r"Layer-0 non-BOS positional KL $I_{\mathrm{pos}}$ (nats)",
+        title="D. Layer-0 Positional Attention $I_{\\mathrm{pos}}(t)$ (Solid: $D_{\\mathrm{core}}$, Dotted: $D_{\\mathrm{rand}}$)",
+        ylim=(-0.05, 2.65),
+        show_legend=False,
+    )
+    axes2[1, 1].axhline(0.10, color="#888888", ls="--", lw=0.9)
+    axes2[1, 1].text(0.06, 0.13, "$D_{\\mathrm{rand}}$ floor (0.10 nats)", fontsize=7.4, color="#555555")
+    axes2[1, 1].annotate(
+        "OLMo-2 @ 21B:\nearly $d=0$ self-attn spike\n($I_{\\mathrm{core}}=1.60$, $I_{\\mathrm{rand}}=2.43$)",
+        xy=(21.0, 2.434), xytext=(80.0, 2.08),
+        arrowprops=dict(arrowstyle="->", color=c_o2, lw=1.0),
+        fontsize=7.4, color="#1c5c1c",
+        bbox=dict(boxstyle="round,pad=0.25", fc="#f3fbf3", ec=c_o2, lw=0.8),
+    )
+
+    fig2.suptitle(
+        "Three-Family Pretraining Trajectories: Input $\\hat{\\varepsilon}_0^{\\mathrm{int}}$, Q/K Handle $H(t)$, Share $S_h(t)$, and Positional KL $I_{\\mathrm{pos}}(t)$",
+        fontsize=11.6, fontweight="bold", y=0.965,
+    )
+    fig2.savefig(OUT_4CURVES_PNG, dpi=220)
+    plt.close(fig2)
+    print(f"Saved figure: {OUT_4CURVES_PNG}")
 
 
 if __name__ == "__main__":
