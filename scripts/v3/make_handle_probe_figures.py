@@ -221,9 +221,9 @@ def main() -> None:
     H_ln = [d["batches"]["D_core_bos"]["source_attr"]["H_lnbias_only"] for d in p1b]
     H_qkv = [d["batches"]["D_core_bos"]["source_attr"]["H_qkvbias_only"] for d in p1b]
 
-    ax.plot(xs, H_tot, color="#111111", lw=2.4, label=r"Total $H(t)$ (Pythia-1B)")
-    ax.plot(xs, H_emb, color="#1f77b4", lw=2.1, label=r"$H_{\mathrm{emb}}$ only (WD=0.1 $\to$ decays to 0)")
-    ax.plot(xs, H_b2, color="#d62728", lw=2.2, label=r"$H_{\mathrm{LN.bias}+\mathrm{qkv.bias}}$ combined (WD=0.0)")
+    ax.plot(xs, H_tot, color="#111111", lw=2.4, label=r"Total $H(t)$ (1B; 70–410M: 5–24×)")
+    ax.plot(xs, H_emb, color="#1f77b4", lw=2.1, label=r"$H_{\mathrm{emb}}$ only (9–364× decline)")
+    ax.plot(xs, H_b2, color="#d62728", lw=2.2, label=r"$H_{\mathrm{LN.bias}+\mathrm{qkv.bias}}$ combined")
     ax.plot(xs, H_ln, color="#ff7f0e", lw=1.4, ls="--", label=r"$H_{\mathrm{LN.bias}}$ alone")
     ax.plot(xs, H_qkv, color="#9467bd", lw=1.4, ls=":", label=r"$H_{\mathrm{qkv.bias}}$ alone")
 
@@ -231,7 +231,7 @@ def main() -> None:
     ax.axvspan(4.0, 25.0, color="#1f77b4", alpha=0.07)
     ax.axvspan(60.0, 300.0, color="#d62728", alpha=0.07)
     ax.text(13.5, 0.585, "Phase 1:\nEmb-mean\nbootstraps", fontsize=7.5, color="#16507d", ha="center", va="top")
-    ax.text(145.0, 0.585, "Phase 2:\nLN.bias × qkv.bias\nsilently takes over", fontsize=7.5, color="#961a1a", ha="center", va="top")
+    ax.text(145.0, 0.585, "Phase 2:\nLN.bias + qkv.bias\nsupersedes", fontsize=7.5, color="#961a1a", ha="center", va="top")
 
     # Inset showing Q vs K bias division of labor across Pythia scales (12 intact seeds)
     ax_in = ax.inset_axes([0.11, 0.53, 0.28, 0.34])
@@ -274,7 +274,7 @@ def main() -> None:
     ax.set_xticklabels(["1B", "4B", "10B", "25B", "60B", "150B", "300B"])
     ax.set_xlabel("Pythia-1B training tokens (log scale)")
     ax.set_ylabel(r"Layer-0 Q/K handle amplitude $H$ (logit variance)")
-    ax.set_title("C. Pythia Silent WD-Driven Handoff & Q/K Bias Split (Candidate H2)")
+    ax.set_title("C. Pythia Two-Phase Handoff & Q/K Bias Split (Candidate H2)")
     ax.legend(loc="lower left", bbox_to_anchor=(0.01, 0.04), frameon=True, framealpha=0.94, edgecolor="#dddddd", fontsize=6.7)
     ax.grid(True, which="major", alpha=0.22, lw=0.6)
 
