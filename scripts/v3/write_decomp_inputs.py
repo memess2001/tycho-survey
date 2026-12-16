@@ -43,7 +43,7 @@ TARGET_WORDS: list[str] = [
 ]
 
 ANCHOR_CONTEXT_LENGTHS: tuple[int, ...] = (1, 8, 64)
-ANCHOR_TARGET_POSITIONS: tuple[int, ...] = (64, 96)  # 2 matched targets per passage x 32 = 64 targets
+ANCHOR_TARGET_POSITIONS: tuple[int, ...] = (65, 97)  # 2 matched targets per passage x 32 = 64 targets (seq[0]=BOS)
 
 SEED_PERM: int = 20261216
 SEED_RAND_TARGETS: int = 20261217
