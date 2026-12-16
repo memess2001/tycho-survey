@@ -33,6 +33,7 @@ import gc
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -638,24 +639,99 @@ def scan_single_checkpoint(
 # NUMA-Aware Multi-Worker Launcher (mirrors scan_handle_probe.py)
 # ---------------------------------------------------------------------------
 
-def run_worker_list(jobs: list[tuple[str, str]], out_dir: Path, threads: int, worker_id: int) -> dict[str, Any]:
-    torch.set_num_threads(threads)
-    os.environ["OMP_NUM_THREADS"] = str(threads)
-    os.environ["MKL_NUM_THREADS"] = str(threads)
-    tok_cache: dict[str, Any] = {}
-    suite_cache: dict[str, Any] = {}
-    ok = 0
-    failed: list[dict[str, str]] = []
-    for idx, (m_id, rev) in enumerate(jobs):
+def out_json_path(out_dir: Path, model_id: str, revision: str) -> Path:
+    safe_model = model_id.replace("/", "__")
+    return out_dir / "checkpoints" / safe_model / f"{safe_model}__{revision}.json"
+
+
+def run_isolated_checkpoint(
+    model_id: str,
+    revision: str,
+    out_dir: Path,
+    threads: int,
+    worker_id: int,
+    cache_root: Path,
+    numa_cores: str | None = None,
+    max_retries: int = 3,
+) -> dict[str, Any]:
+    """Run one checkpoint in an isolated HF_HOME subprocess and wipe weights after completion."""
+    target = out_json_path(out_dir, model_id, revision)
+    if target.exists():
+        return {"model_id": model_id, "revision": revision, "status": "skipped", "wall_s": 0.0}
+
+    t0 = time.perf_counter()
+    last_err = ""
+    for attempt in range(1, max_retries + 1):
+        tmp_cache = cache_root / f"hf_w2_w{worker_id}_{os.getpid()}_{int(time.time()*1000)}"
+        tmp_cache.mkdir(parents=True, exist_ok=True)
         try:
-            p = scan_single_checkpoint(m_id, rev, out_dir, tok_cache, suite_cache, skip_existing=True)
-            ok += 1
-            if (idx + 1) % 5 == 0 or (idx + 1) == len(jobs):
-                print(f"[W{worker_id}] {idx+1}/{len(jobs)} ok ({m_id}@{rev}) -> {p.name}", flush=True)
+            env = os.environ.copy()
+            env["HF_HOME"] = str(tmp_cache)
+            env["OMP_NUM_THREADS"] = str(threads)
+            env["MKL_NUM_THREADS"] = str(threads)
+            env["OPENBLAS_NUM_THREADS"] = str(threads)
+            env["TOKENIZERS_PARALLELISM"] = "false"
+
+            cmd = [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--model", model_id,
+                "--revision", revision,
+                "--out-dir", str(out_dir),
+                "--threads-per-worker", str(threads),
+            ]
+            if numa_cores and shutil.which("taskset"):
+                cmd = ["taskset", "-c", numa_cores] + cmd
+
+            res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=1800)
+            if res.returncode == 0 and target.exists():
+                return {
+                    "model_id": model_id,
+                    "revision": revision,
+                    "status": "ok",
+                    "attempt": attempt,
+                    "wall_s": round(time.perf_counter() - t0, 2),
+                }
+            last_err = (res.stderr or res.stdout or f"rc={res.returncode}")[-800:]
         except Exception as e:
-            failed.append({"model_id": m_id, "revision": rev, "error": repr(e)})
-            print(f"[W{worker_id}] FAILED {m_id}@{rev}: {e!r}", flush=True)
-            # Fail fast in smoke test; log in sweep
+            last_err = repr(e)
+        finally:
+            shutil.rmtree(tmp_cache, ignore_errors=True)
+        if attempt < max_retries:
+            time.sleep(10 * (2 ** (attempt - 1)))
+
+    return {
+        "model_id": model_id,
+        "revision": revision,
+        "status": "failed",
+        "wall_s": round(time.perf_counter() - t0, 2),
+        "error": last_err,
+    }
+
+
+def run_worker_list(
+    jobs: list[tuple[str, str]],
+    out_dir: Path,
+    threads: int,
+    worker_id: int,
+    cache_root: Path,
+    numa_cores: str | None = None,
+) -> dict[str, Any]:
+    ok = 0
+    failed: list[dict[str, Any]] = []
+    for idx, (m_id, rev) in enumerate(jobs):
+        r = run_isolated_checkpoint(
+            m_id, rev, out_dir, threads, worker_id, cache_root, numa_cores=numa_cores
+        )
+        if r["status"] in ("ok", "skipped"):
+            ok += 1
+            print(
+                f"[W{worker_id}] {idx+1}/{len(jobs)} {r['status']} ({m_id}@{rev}) {r['wall_s']}s",
+                flush=True,
+            )
+        else:
+            failed.append(r)
+            print(f"[W{worker_id}] FAILED {m_id}@{rev}: {r.get('error', '')}", flush=True)
     return {"worker_id": worker_id, "ok": ok, "failed": failed}
 
 
@@ -676,6 +752,8 @@ def main() -> None:
     ap.add_argument("--revision", type=str, default=None)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--threads-per-worker", type=int, default=22)
+    ap.add_argument("--cache-root", type=str, default="/tmp/hf_v3_write_decomp")
+    ap.add_argument("--numa-slices", nargs="*", default=["0-21", "22-43", "44-65", "66-87"])
     ap.add_argument("--worker-shard", type=int, default=None)
     ap.add_argument("--num-shards", type=int, default=1)
     args = ap.parse_args()
@@ -726,25 +804,33 @@ def main() -> None:
         all_jobs = build_all_jobs()
         # Interleave across models so each NUMA worker gets balanced 1B vs 70M workload
         shard_jobs = all_jobs[args.worker_shard :: args.num_shards]
-        res = run_worker_list(shard_jobs, out_dir, args.threads_per_worker, args.worker_shard)
+        numa_slice = args.numa_slices[args.worker_shard] if args.worker_shard < len(args.numa_slices) else None
+        res = run_worker_list(
+            shard_jobs,
+            out_dir,
+            args.threads_per_worker,
+            args.worker_shard,
+            Path(args.cache_root),
+            numa_cores=numa_slice,
+        )
         print(f"[W{args.worker_shard}] DONE: {json.dumps(res)}", flush=True)
         if res["failed"]:
             sys.exit(1)
         return
 
     if args.sweep:
-        # Spawn N NUMA-pinned worker subprocesses
+        # Spawn N NUMA-pinned worker subprocesses (isolated HF_HOME + cleanup per ckpt)
+        Path(args.cache_root).mkdir(parents=True, exist_ok=True)
         procs = []
         for w in range(args.workers):
-            cmd = []
-            if subprocess.run(["which", "numactl"], capture_output=True).returncode == 0:
-                cmd += ["numactl", f"--cpunodebind={w}", f"--membind={w}"]
-            cmd += [
+            cmd = [
                 sys.executable, str(Path(__file__).resolve()),
                 "--out-dir", str(out_dir),
+                "--cache-root", str(args.cache_root),
                 "--worker-shard", str(w),
                 "--num-shards", str(args.workers),
                 "--threads-per-worker", str(args.threads_per_worker),
+                "--numa-slices", *args.numa_slices,
             ]
             log_f = open(out_dir / f"worker_{w}.log", "w")
             p = subprocess.Popen(cmd, stdout=log_f, stderr=subprocess.STDOUT)
