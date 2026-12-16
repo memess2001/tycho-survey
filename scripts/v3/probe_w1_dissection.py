@@ -70,10 +70,10 @@ DISSECTION_JOBS: list[tuple[str, str]] = [
     ("EleutherAI/pythia-1.4b", "step16000"),
     ("EleutherAI/pythia-1.4b", "step64000"),
     ("EleutherAI/pythia-1.4b", "step143000"),
-    # Scale model 2: Pythia-2.8B (L=32)
+    # Scale model 2: Pythia-2.8B (L=32) — note HF step64000 is an exact duplicate of step143000; use step72000
     ("EleutherAI/pythia-2.8b", "step4000"),
     ("EleutherAI/pythia-2.8b", "step16000"),
-    ("EleutherAI/pythia-2.8b", "step64000"),
+    ("EleutherAI/pythia-2.8b", "step72000"),
     ("EleutherAI/pythia-2.8b", "step143000"),
     # Scale model 3: Pythia-6.9B (L=32)
     ("EleutherAI/pythia-6.9b", "step4000"),
@@ -476,18 +476,38 @@ def run_single_checkpoint_gpu(
     bigram_cache_dir: Path,
     device_str: str = "cuda",
 ) -> Path:
+    from huggingface_hub import HfApi, snapshot_download
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     t0 = time.perf_counter()
     device = torch.device(device_str if torch.cuda.is_available() else "cpu")
     tok = AutoTokenizer.from_pretrained(model_id)
 
-    model = AutoModelForCausalLM.from_pretrained(
-        model_id,
-        revision=revision,
-        dtype=torch.float32,
-        low_cpu_mem_usage=True,
-    )
+    # Guard against HF repos (e.g., EleutherAI/pythia-2.8b step4000/step16000) that contain
+    # a stale single-file `model.safetensors` alongside the true sharded `model.safetensors.index.json`.
+    load_source = model_id
+    load_rev: str | None = revision
+    try:
+        tree_paths = {it.path for it in HfApi().list_repo_tree(model_id, revision=revision)}
+        if "model.safetensors.index.json" in tree_paths and "model.safetensors" in tree_paths:
+            print(
+                f"[hf-guard] {model_id}@{revision} has both sharded index and stale model.safetensors; "
+                f"loading sharded safetensors only.",
+                flush=True,
+            )
+            load_source = snapshot_download(
+                model_id,
+                revision=revision,
+                ignore_patterns=["model.safetensors", "pytorch_model.bin", "*.bin.index.json"],
+            )
+            load_rev = None
+    except Exception as e:
+        print(f"[hf-guard] tree check skipped ({e}); falling back to standard from_pretrained", flush=True)
+
+    load_kwargs: dict[str, Any] = {"dtype": torch.float32, "low_cpu_mem_usage": True}
+    if load_rev is not None:
+        load_kwargs["revision"] = load_rev
+    model = AutoModelForCausalLM.from_pretrained(load_source, **load_kwargs)
     model.to(device)
     model.eval()
     t_load = time.perf_counter() - t0
@@ -503,12 +523,19 @@ def run_single_checkpoint_gpu(
     if not (ic_check["ic_w1"]["pass"] and ic_check["ic_p1_pass"]):
         raise RuntimeError(f"IC-W1/P1 FAILED on {model_id}@{revision}: {ic_check}")
 
-    # Centered input embedding matrix (excluding special tokens from mean)
+    # Centered input embedding matrix (excluding special tokens from mean) + W_E vs W_U alignment check
     E_raw = adapter.embed_in.weight.detach().float()  # (Vocab, D) on GPU
+    U_raw = adapter.lm_head.weight.detach().float()   # (Vocab, D) on GPU
     _, lo, hi = hpi.D_RAND_VOCAB_RANGES[mtype]
     valid_hi = min(hi + 1, E_raw.shape[0])
     E_mean = E_raw[lo:valid_hi].mean(dim=0, keepdim=True)
     E_centered = E_raw - E_mean
+    U_mean = U_raw[lo:min(hi + 1, U_raw.shape[0])].mean(dim=0, keepdim=True)
+    U_centered = U_raw - U_mean
+    tgt_t = torch.tensor(pack["target_ids_real"], dtype=torch.long, device=device)
+    we_wu_cos = torch.nn.functional.cosine_similarity(E_centered[tgt_t], U_centered[tgt_t], dim=-1).cpu().numpy()
+    we_wu_diag_med = round(float(np.median(we_wu_cos)), 5)
+    del U_raw, U_mean, U_centered
 
     rng = np.random.default_rng(20261217)
     rand_vocab_ids = rng.integers(lo, valid_hi, size=512).tolist()
@@ -632,6 +659,8 @@ def run_single_checkpoint_gpu(
         "model_type": mtype,
         "n_layers": L,
         "d_model": adapter.d_model,
+        "tie_word_embeddings": bool(getattr(model.config, "tie_word_embeddings", False)),
+        "we_wu_self_cos_med": we_wu_diag_med,
         "timing_s": {"load": round(t_load, 2), "total": round(t_total, 2)},
         "ic": {
             "IC_W1": ic_check["ic_w1"],
