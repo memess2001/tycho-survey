@@ -192,7 +192,7 @@ def build_all_suites_for_model(tokenizer: Any, model_type: str) -> dict[str, Any
 
     core_prefixes = encode_real_prefixes(tokenizer, hpi.CORE_PASSAGES[:N_PREFIXES], sep_id=sep_id, seq_len=PROBE_SEQ_LEN)
     alt_prefixes = encode_real_prefixes(tokenizer, hpi.ALT_PASSAGES[:N_PREFIXES], sep_id=sep_id, seq_len=PROBE_SEQ_LEN)
-    rand_all = hpi.generate_d_rand_bos(model_type, n_seq=2 * N_PREFIXES, seq_len=PROBE_SEQ_LEN)
+    rand_all = hpi.generate_d_rand_bos(model_type, n_seqs=2 * N_PREFIXES, seq_len=PROBE_SEQ_LEN)
     rand_prefixes_a = rand_all[:N_PREFIXES]
     rand_prefixes_b = rand_all[N_PREFIXES : 2 * N_PREFIXES]
 
