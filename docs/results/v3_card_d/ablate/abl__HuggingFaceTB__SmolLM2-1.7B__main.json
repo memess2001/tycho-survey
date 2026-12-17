@@ -1,0 +1,109 @@
+{
+  "mode": "ablate",
+  "model_id": "HuggingFaceTB/SmolLM2-1.7B",
+  "revision": "main",
+  "model_type": "llama",
+  "n_layers": 24,
+  "d_model": 2048,
+  "dtype": "fp32",
+  "n_seqs": 256,
+  "seq_len": 128,
+  "seen_bigram_frac": 0.8747,
+  "wt103_uni_ce": 7.03935,
+  "wt103_bg_ce": 5.37695,
+  "ic_d0_closure_rel_err": 0.0,
+  "ic_d1_empty_ce_err": 1e-05,
+  "total_s": 130.74,
+  "layer0_rms": {
+    "n_tokens": 32768,
+    "rms0": 0.06219,
+    "rms1": 0.508321,
+    "rms1_over_rms0": 8.1736,
+    "rms_dh0_over_rms0": 8.1408,
+    "rms_da0_over_rms0": 2.5278,
+    "rms_dm0_over_rms0": 7.1405,
+    "ic_d0_closure_rel_err": 0.0,
+    "res_mult": 1.0
+  },
+  "full": {
+    "ce": 2.79492,
+    "bigram_r": 0.42317,
+    "partial_r": 0.3255
+  },
+  "empty": {
+    "ce": 151.86694,
+    "bigram_r": 0.20552,
+    "partial_r": 0.08675,
+    "direct_h0_ce": 151.86695
+  },
+  "zero_ablate_attn0": {
+    "ce": 7.04271,
+    "bigram_r": 0.53171,
+    "partial_r": 0.27254,
+    "delta_ce": 4.24779,
+    "delta_pr": -0.05296
+  },
+  "zero_ablate_mlp0": {
+    "ce": 11.21037,
+    "bigram_r": 0.41239,
+    "partial_r": -0.04547,
+    "delta_ce": 8.41545,
+    "delta_pr": -0.37097
+  },
+  "zero_ablate_block0": {
+    "ce": 9.96529,
+    "bigram_r": 0.47457,
+    "partial_r": -0.04839,
+    "delta_ce": 7.17037,
+    "delta_pr": -0.37389
+  },
+  "mean_ablate_attn0": {
+    "ce": 6.45164,
+    "bigram_r": 0.39936,
+    "partial_r": 0.15503,
+    "delta_ce": 3.65672,
+    "delta_pr": -0.17047
+  },
+  "mean_ablate_mlp0": {
+    "ce": 10.4381,
+    "bigram_r": 0.49636,
+    "partial_r": -0.04254,
+    "delta_ce": 7.64318,
+    "delta_pr": -0.36804
+  },
+  "mean_ablate_block0": {
+    "ce": 10.52866,
+    "bigram_r": 0.50717,
+    "partial_r": -0.00368,
+    "delta_ce": 7.73374,
+    "delta_pr": -0.32918
+  },
+  "zero_ablate_mlp1": {
+    "ce": 10.50928,
+    "bigram_r": 0.36359,
+    "partial_r": 0.04194,
+    "delta_ce": 7.71436,
+    "delta_pr": -0.28356
+  },
+  "keep_only_mlp0": {
+    "ce": 20.81166,
+    "bigram_r": 0.25154,
+    "partial_r": 0.19867,
+    "delta_ce": -131.05528,
+    "delta_pr": 0.11192
+  },
+  "keep_only_attn0": {
+    "ce": 60.48783,
+    "bigram_r": 0.0386,
+    "partial_r": 0.01226,
+    "delta_ce": -91.37911,
+    "delta_pr": -0.07449
+  },
+  "keep_only_block0": {
+    "ce": 26.1635,
+    "bigram_r": 0.10675,
+    "partial_r": 0.12982,
+    "delta_ce": -125.70344,
+    "delta_pr": 0.04307
+  }
+}

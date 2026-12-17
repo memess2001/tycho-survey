@@ -1,0 +1,109 @@
+{
+  "mode": "ablate",
+  "model_id": "ibm-granite/granite-3.1-2b-base",
+  "revision": "main",
+  "model_type": "granite",
+  "n_layers": 40,
+  "d_model": 2048,
+  "dtype": "fp32",
+  "n_seqs": 256,
+  "seq_len": 128,
+  "seen_bigram_frac": 0.9181,
+  "wt103_uni_ce": 6.92032,
+  "wt103_bg_ce": 4.80992,
+  "ic_d0_closure_rel_err": 0.0,
+  "ic_d1_empty_ce_err": 0.0,
+  "total_s": 144.73,
+  "layer0_rms": {
+    "n_tokens": 32768,
+    "rms0": 0.251802,
+    "rms1": 0.215845,
+    "rms1_over_rms0": 0.8572,
+    "rms_dh0_over_rms0": 1.0001,
+    "rms_da0_over_rms0": 0.7942,
+    "rms_dm0_over_rms0": 0.5946,
+    "ic_d0_closure_rel_err": 0.0,
+    "res_mult": 0.22
+  },
+  "full": {
+    "ce": 2.3796,
+    "bigram_r": 0.39883,
+    "partial_r": 0.36197
+  },
+  "empty": {
+    "ce": 73.82898,
+    "bigram_r": 0.18303,
+    "partial_r": 0.03086,
+    "direct_h0_ce": 73.82898
+  },
+  "zero_ablate_attn0": {
+    "ce": 9.84042,
+    "bigram_r": 0.40027,
+    "partial_r": 0.09567,
+    "delta_ce": 7.46082,
+    "delta_pr": -0.2663
+  },
+  "zero_ablate_mlp0": {
+    "ce": 3.66977,
+    "bigram_r": 0.43932,
+    "partial_r": 0.31558,
+    "delta_ce": 1.29017,
+    "delta_pr": -0.04639
+  },
+  "zero_ablate_block0": {
+    "ce": 10.02457,
+    "bigram_r": 0.38719,
+    "partial_r": -0.00066,
+    "delta_ce": 7.64497,
+    "delta_pr": -0.36263
+  },
+  "mean_ablate_attn0": {
+    "ce": 5.0483,
+    "bigram_r": 0.45795,
+    "partial_r": 0.30626,
+    "delta_ce": 2.6687,
+    "delta_pr": -0.05571
+  },
+  "mean_ablate_mlp0": {
+    "ce": 3.42113,
+    "bigram_r": 0.43652,
+    "partial_r": 0.32617,
+    "delta_ce": 1.04153,
+    "delta_pr": -0.0358
+  },
+  "mean_ablate_block0": {
+    "ce": 7.75287,
+    "bigram_r": 0.41987,
+    "partial_r": 0.03331,
+    "delta_ce": 5.37327,
+    "delta_pr": -0.32866
+  },
+  "zero_ablate_mlp1": {
+    "ce": 2.61629,
+    "bigram_r": 0.44281,
+    "partial_r": 0.38989,
+    "delta_ce": 0.23669,
+    "delta_pr": 0.02792
+  },
+  "keep_only_mlp0": {
+    "ce": 56.54677,
+    "bigram_r": 0.20084,
+    "partial_r": 0.07995,
+    "delta_ce": -17.28221,
+    "delta_pr": 0.04909
+  },
+  "keep_only_attn0": {
+    "ce": 50.91319,
+    "bigram_r": 0.01819,
+    "partial_r": -0.06847,
+    "delta_ce": -22.91579,
+    "delta_pr": -0.09933
+  },
+  "keep_only_block0": {
+    "ce": 31.84497,
+    "bigram_r": 0.03387,
+    "partial_r": -0.0254,
+    "delta_ce": -41.98401,
+    "delta_pr": -0.05626
+  }
+}
