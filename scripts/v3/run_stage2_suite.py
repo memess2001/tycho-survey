@@ -19,6 +19,12 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 SUITES = {
+    "card_b_handle": [
+        "post_olmo2",          # No-bias baseline (also adds seed-variance runs for Candidate 1!)
+        "cb_bias_nowd",        # QKV bias (wd=0.0, init=0) — Pythia-style undecayed bias
+        "cb_bias_wd01",        # QKV bias (wd=0.1, init=0) — decayed bias
+        "cb_no_handle",        # No-bias + exact per-step zero-mean projection on embed_tokens
+    ],
     "v2_deconfound": [
         "post_olmo2_nowd",     # Arm A: test WD clock (gamma_wd=0.0)
         "post_scale_emb",      # Arm B: true relative-LR-matched R_0(0)=1 (embed_scale=50)
@@ -66,6 +72,9 @@ def summarize_run(metrics_path: Path) -> Optional[dict]:
         "end_causD": rows[-1]["causal_depth"],
         "max_outI": max(r["max_outlier_int"] for r in post0),
         "ic_all_pass": all(bool(r.get("ic_v3_2_pass", True)) for r in rows),
+        "hp_end": rows[-1].get("handle_probe", {}).get("real", {}),
+        "hp_rand_end": rows[-1].get("handle_probe", {}).get("rand", {}),
+        "e_mean_norm": rows[-1].get("handle_probe", {}).get("embed_vocab_mean_norm", None),
     }
 
 
@@ -89,11 +98,16 @@ def print_scorecard(out_root: Path, sync_root: Optional[Path], arms: List[str], 
             if s is None:
                 continue
             summary[tag] = s
+            hp = s.get("hp_end") or {}
+            hpr = s.get("hp_rand_end") or {}
+            hp_s = ""
+            if hp:
+                hp_s = f" | H0={hp.get('H_l0_mean',0):.2f} Sh={hp.get('S_h_l0',0):.3f} bSh={hp.get('bias_share_H_ratio',0):.2f} Ip={hp.get('I_pos_l0',0):.2f}/{hp.get('I_pos_l1',0):.2f} vR={hpr.get('var_emp_l0_mean',0):.3f}"
             print(
                 f"{tag:24s} | {s['last_step']:6d} | {s['wall_min']:5.1f} | {s['val_bpb_end']:8.4f} | "
                 f"{s['R0_start']:5.1f}->{s['R0_end']:<5.2f} | {s['peak_dA0']:5.2f}/{s['end_dA0']:<5.2f} | {s['end_dA1']:7.2f} | "
                 f"{s['min_cosA']:+7.3f} | {s['peak_E_sL0']:+8.2f} | {s['early_causD']:.2f}->{s['end_causD']:.2f}   | "
-                f"{s['max_outI']:7.1f} | {'OK' if s['ic_all_pass'] else 'FAIL'}"
+                f"{s['max_outI']:7.1f} | {'OK' if s['ic_all_pass'] else 'FAIL'}{hp_s}"
             )
     print("=" * 134 + "\n", flush=True)
 

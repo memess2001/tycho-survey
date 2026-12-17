@@ -101,9 +101,10 @@ class ModernAttention(nn.Module):
         assert cfg.d_model % cfg.n_heads == 0
         self.n_heads = cfg.n_heads
         self.head_dim = cfg.d_model // cfg.n_heads
-        self.q_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
-        self.k_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
-        self.v_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
+        self.use_qkv_bias = cfg.arm in ("cb_bias_nowd", "cb_bias_wd01")
+        self.q_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=self.use_qkv_bias)
+        self.k_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=self.use_qkv_bias)
+        self.v_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=self.use_qkv_bias)
         self.o_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
         # OLMo-2 style QK-Norm (applied over full d_model before head reshape, matching OLMo-2)
         self.q_norm = RMSNorm(cfg.d_model, eps=cfg.eps, init_val=1.0, learnable=True)
@@ -203,6 +204,7 @@ class Stage2Transformer(nn.Module):
         self.cfg = cfg
         # Arm B (post_scale_emb): emb_std=0.02 with constant multiplier 1/emb_std=50 preserves exact AdamW relative LR!
         self.embed_scale = (1.0 / cfg.emb_std) if cfg.arm == "post_scale_emb" else 1.0
+        self.demean_embed = cfg.arm == "cb_no_handle"
         self.embed_tokens = nn.Embedding(cfg.vocab_size, cfg.d_model)
         self.layers = nn.ModuleList([ModernBlock(cfg, l) for l in range(cfg.n_layers)])
         self.final_norm = RMSNorm(cfg.d_model, eps=cfg.eps, init_val=1.0, learnable=True)
@@ -221,6 +223,15 @@ class Stage2Transformer(nn.Module):
         for mod in self.layers.modules():
             if isinstance(mod, nn.Linear):
                 nn.init.normal_(mod.weight, mean=0.0, std=self.cfg.init_std)
+                if mod.bias is not None:
+                    nn.init.zeros_(mod.bias)
+        if self.demean_embed:
+            self.project_zero_mean_embed()
+
+    @torch.no_grad()
+    def project_zero_mean_embed(self) -> None:
+        w = self.embed_tokens.weight
+        w.sub_(w.mean(dim=0, keepdim=True))
 
     def forward(
         self,
@@ -243,6 +254,163 @@ def interior_ce_nats(logits: torch.Tensor, input_ids: torch.Tensor) -> float:
     pred = logits[:, 1:-1, :].float()
     tgt = input_ids[:, 2:]
     return float(F.cross_entropy(pred.reshape(-1, pred.size(-1)), tgt.reshape(-1)).item())
+
+
+@torch.no_grad()
+def evaluate_handle_probe_l0_l1(
+    model: Stage2Transformer,
+    diag_batch: torch.Tensor,
+    device: torch.device,
+) -> dict:
+    """Card B online Layer-0 & Layer-1 handle probe (strictly isolated RNG, fp32, <= 32 seqs x 128).
+
+    Measures exact Sensor #1 Q/K handle identity on real text (`diag_batch`) and uniform random tokens:
+      - `eps0_embed_vocab`: ||mean(E)||^2 / mean(||E||^2) over full vocab (IC-B1: ~0 for cb_no_handle)
+      - `eps0_real` / `eps0_rand`: ||mean(h0)||^2 / mean(||h0||^2) on real & random tokens
+      - Pre-QK-norm exact linear split: `H_pre_emb`, `H_pre_bias`, `H_pre_tot`, `bias_share_H`,
+        `bias_share_q`, `bias_share_k`
+      - Post-QK-norm exact handle: `H_l0_real`, `var_emp_l0_real`, `S_h_l0_real`, `R2_l0_real`,
+        `var_emp_l0_rand`, `H_l0_per_head_real`
+      - Layer-0 vs Layer-1 positional attention KL `I_pos_l0`, `I_pos_l1`, `var_emp_l1_real`, `var_emp_l1_rand`
+    """
+    cfg = model.cfg
+    B = min(32, diag_batch.size(0))
+    T = min(128, diag_batch.size(1))
+    if T < 40:
+        return {}
+    q_start = 32
+    max_lag = min(31, T - 2)
+    real_ids = diag_batch[:B, :T].to(device)
+    rng = np.random.default_rng(77777)
+    rand_np = rng.integers(0, max(2, cfg.vocab_size), size=(B, T), dtype=np.int64)
+    rand_ids = torch.from_numpy(rand_np).to(device)
+
+    E = model.embed_tokens.weight.detach().float() * float(model.embed_scale)
+    e_vocab_mean_norm = float(E.mean(dim=0).norm().item())
+    eps0_vocab = float(E.mean(dim=0).pow(2).sum().item() / max(E.pow(2).sum(dim=-1).mean().item(), 1e-12))
+
+    cos_t = model.rope_cos[:T].float().to(device)
+    sin_t = model.rope_sin[:T].float().to(device)
+    H = cfg.n_heads
+    dh = cfg.d_model // H
+    scale = 1.0 / math.sqrt(dh)
+    lags = torch.arange(1, max_lag + 1, device=device)  # (K_lag,)
+    q_idx = torch.arange(q_start, T, device=device)     # (Q,)
+
+    def _rope_handle_curve(qb: torch.Tensor, kb: torch.Tensor) -> torch.Tensor:
+        # qb, kb: (H, dh). Apply RoPE at pos=0 to kb and pos=lag to qb -> (H, K_lag)
+        qb_exp = qb[:, None, :].expand(H, max_lag, dh).unsqueeze(0)  # (1, H, K_lag, dh)
+        c_l = cos_t[1 : max_lag + 1].unsqueeze(0).unsqueeze(0)
+        s_l = sin_t[1 : max_lag + 1].unsqueeze(0).unsqueeze(0)
+        q1, q2 = qb_exp[..., ::2], qb_exp[..., 1::2]
+        qb_r = torch.stack((q1 * c_l - q2 * s_l, q1 * s_l + q2 * c_l), dim=-1).flatten(-2)[0]  # (H, K_lag, dh)
+        return (qb_r * kb[:, None, :]).sum(dim=-1) * scale  # (H, K_lag)
+
+    def _lag_emp_and_ipos(q_pre_rope: torch.Tensor, k_pre_rope: torch.Tensor) -> tuple[torch.Tensor, float]:
+        # q_pre_rope, k_pre_rope: (B, H, T, dh) fp32
+        qr = apply_rope(q_pre_rope, cos_t, sin_t)
+        kr = apply_rope(k_pre_rope, cos_t, sin_t)
+        # Empirical lag-mean pre-softmax logits over i in [q_start, T-1], Delta in [1..max_lag]
+        scores = torch.matmul(qr, kr.transpose(-1, -2)) * scale  # (B, H, T, T)
+        s_emp = torch.empty((H, max_lag), dtype=torch.float32, device=device)
+        for idx_l, dlt in enumerate(range(1, max_lag + 1)):
+            vals = scores[:, :, q_idx, q_idx - dlt]  # (B, H, Q)
+            s_emp[:, idx_l] = vals.mean(dim=(0, 2))
+        # Causal softmax attention for I_pos (KL of lag-mean attn vs uniform over Delta=1..max_lag)
+        mask = torch.triu(torch.ones((T, T), dtype=torch.bool, device=device), diagonal=1)
+        scores_m = scores.masked_fill(mask[None, None, :, :], float("-inf"))
+        attn = torch.softmax(scores_m, dim=-1)
+        p_lag = torch.empty((H, max_lag), dtype=torch.float32, device=device)
+        for idx_l, dlt in enumerate(range(1, max_lag + 1)):
+            p_lag[:, idx_l] = attn[:, :, q_idx, q_idx - dlt].mean(dim=(0, 2))
+        p_lag = p_lag / p_lag.sum(dim=-1, keepdim=True).clamp(min=1e-12)
+        kl = (p_lag * torch.log((p_lag * max_lag).clamp(min=1e-12))).sum(dim=-1)  # (H,)
+        return s_emp, float(kl.mean().item())
+
+    def _run_layer_stats(ids: torch.Tensor, is_real: bool) -> dict:
+        h0 = (model.embed_tokens(ids) * model.embed_scale).float()
+        blk0 = model.layers[0]
+        x0 = blk0.attn_norm(h0).float() if blk0.is_pre_ln else h0
+        mu0 = x0[:, 1:, :].mean(dim=(0, 1))
+        eps0 = float(mu0.pow(2).sum().item() / max(x0[:, 1:, :].pow(2).sum(dim=-1).mean().item(), 1e-12))
+
+        a0 = blk0.attn
+        qp_lin = a0.q_proj(x0).float()
+        kp_lin = a0.k_proj(x0).float()
+        q0 = a0.q_norm(qp_lin).float().view(B, T, H, dh).transpose(1, 2)
+        k0 = a0.k_norm(kp_lin).float().view(B, T, H, dh).transpose(1, 2)
+
+        q0_bar = q0[:, :, 1:, :].mean(dim=(0, 2))  # (H, dh)
+        k0_bar = k0[:, :, 1:, :].mean(dim=(0, 2))
+        s_h0 = _rope_handle_curve(q0_bar, k0_bar)  # (H, K_lag)
+        H_l0_ph = s_h0.var(dim=-1, unbiased=False)  # (H,) — handle logit variance per head
+        s_emp0, ipos0 = _lag_emp_and_ipos(q0, k0)
+        var_emp0 = s_emp0.var(dim=-1, unbiased=False)
+        var_res0 = (s_emp0 - s_h0).var(dim=-1, unbiased=False)
+        denom = float(var_emp0.sum().item())
+        sh_tot = float(1.0 - var_res0.sum().item() / max(denom, 1e-12))
+        # Per-head median R^2 on heads with non-trivial empirical lag variance
+        r2_ph = 1.0 - var_res0 / var_emp0.clamp(min=1e-12)
+
+        out_d = {
+            "eps0": round(eps0, 6),
+            "H_l0_mean": round(float(H_l0_ph.mean().item()), 5),
+            "var_emp_l0_mean": round(float(var_emp0.mean().item()), 5),
+            "S_h_l0": round(sh_tot, 5),
+            "R2_l0_med": round(float(r2_ph.median().item()), 5),
+            "I_pos_l0": round(ipos0, 5),
+        }
+        if is_real:
+            out_d["H_l0_per_head"] = [round(float(x), 5) for x in H_l0_ph.cpu().tolist()]
+            # Exact pre-QK-norm linear source split: W mu0 vs bias (scaled by mean inv_rms * gamma)
+            inv_rq = float(torch.rsqrt(qp_lin[:, 1:, :].pow(2).mean(dim=-1) + cfg.eps).mean().item())
+            inv_rk = float(torch.rsqrt(kp_lin[:, 1:, :].pow(2).mean(dim=-1) + cfg.eps).mean().item())
+            gq = a0.q_norm.weight.detach().float() * inv_rq
+            gk = a0.k_norm.weight.detach().float() * inv_rk
+            Wq_mu = (a0.q_proj.weight.detach().float() @ mu0) * gq
+            Wk_mu = (a0.k_proj.weight.detach().float() @ mu0) * gk
+            bq = (a0.q_proj.bias.detach().float() * gq) if a0.q_proj.bias is not None else torch.zeros_like(Wq_mu)
+            bk = (a0.k_proj.bias.detach().float() * gk) if a0.k_proj.bias is not None else torch.zeros_like(Wk_mu)
+
+            H_emb = float(_rope_handle_curve(Wq_mu.view(H, dh), Wk_mu.view(H, dh)).var(dim=-1, unbiased=False).mean().item())
+            H_bias = float(_rope_handle_curve(bq.view(H, dh), bk.view(H, dh)).var(dim=-1, unbiased=False).mean().item())
+            H_tot = float(_rope_handle_curve((Wq_mu + bq).view(H, dh), (Wk_mu + bk).view(H, dh)).var(dim=-1, unbiased=False).mean().item())
+            # Exact Q/K energy share of bias in pre-QK-norm handle vector (always in [0, 1])
+            bq_e = float(bq.pow(2).sum().item())
+            wq_e = float(Wq_mu.pow(2).sum().item())
+            bk_e = float(bk.pow(2).sum().item())
+            wk_e = float(Wk_mu.pow(2).sum().item())
+            out_d.update({
+                "H_pre_emb": round(H_emb, 5),
+                "H_pre_bias": round(H_bias, 5),
+                "H_pre_tot": round(H_tot, 5),
+                "bias_share_H_ratio": round(H_bias / max(H_bias + H_emb, 1e-12), 5),
+                "bias_share_H_of_tot": round(H_bias / max(H_tot, 1e-12), 5),
+                "bias_share_q": round(bq_e / max(bq_e + wq_e, 1e-12), 5),
+                "bias_share_k": round(bk_e / max(bk_e + wk_e, 1e-12), 5),
+            })
+
+        # Layer-1 positional attention & empirical lag variance (tests L0->L1 shift in cb_no_handle)
+        if len(model.layers) > 1:
+            h1 = blk0(h0.to(model.embed_tokens.weight.dtype), model.rope_cos, model.rope_sin).float()
+            blk1 = model.layers[1]
+            x1 = blk1.attn_norm(h1).float() if blk1.is_pre_ln else h1
+            a1 = blk1.attn
+            q1 = a1.q_norm(a1.q_proj(x1).float()).float().view(B, T, H, dh).transpose(1, 2)
+            k1 = a1.k_norm(a1.k_proj(x1).float()).float().view(B, T, H, dh).transpose(1, 2)
+            s_emp1, ipos1 = _lag_emp_and_ipos(q1, k1)
+            out_d["var_emp_l1_mean"] = round(float(s_emp1.var(dim=-1, unbiased=False).mean().item()), 5)
+            out_d["I_pos_l1"] = round(ipos1, 5)
+        return out_d
+
+    st_real = _run_layer_stats(real_ids, is_real=True)
+    st_rand = _run_layer_stats(rand_ids, is_real=False)
+    return {
+        "embed_vocab_mean_norm": round(e_vocab_mean_norm, 7),
+        "eps0_vocab": round(eps0_vocab, 7),
+        "real": st_real,
+        "rand": st_rand,
+    }
 
 
 @torch.no_grad()
@@ -402,6 +570,7 @@ def evaluate_diagnostics(
     R0 = gamma_attn[0] / max(eff_emb_rms, 1e-8)
     wR0 = w_a[0] / max(eff_emb_rms, 1e-8)
     ic_max = float(np.max(rel_errs))
+    handle_probe = evaluate_handle_probe_l0_l1(model, diag_batch, device)
 
     if was_training:
         model.train()
@@ -444,6 +613,7 @@ def evaluate_diagnostics(
         "E_same_L0": E_same_L0,
         "adj_attn_E": adj_E,
         "adj_attn_frac_red": round(float(np.mean(np.array(adj_E) > 0.02)), 3),
+        "handle_probe": handle_probe,
     }
 
 
@@ -566,13 +736,19 @@ def build_optimizer(
     peak_lr: float,
     weight_decay: float,
     gamma_wd: float,
+    bias_wd: float = 0.0,
 ) -> torch.optim.AdamW:
-    base_decay_params, block_gamma_params, nodecay_params = [], [], []
+    base_decay_params, block_gamma_params, bias_decay_params, nodecay_params = [], [], [], []
     for name, p in model.named_parameters():
         if not p.requires_grad:
             continue
         if name.startswith("embed_tokens"):
             nodecay_params.append(p)
+        elif name.endswith(".bias"):
+            if bias_wd > 0.0:
+                bias_decay_params.append(p)
+            else:
+                nodecay_params.append(p)
         elif ("attn_norm" in name) or ("mlp_norm" in name):
             # ONLY residual-branch block gains (attn_norm, mlp_norm) use gamma_wd;
             # q_norm, k_norm, and final_norm stay at standard weight_decay (0.1)!
@@ -585,6 +761,7 @@ def build_optimizer(
     groups = [
         {"params": base_decay_params, "weight_decay": weight_decay},
         {"params": block_gamma_params, "weight_decay": gamma_wd},
+        {"params": bias_decay_params, "weight_decay": bias_wd},
         {"params": nodecay_params, "weight_decay": 0.0},
     ]
     groups = [g for g in groups if len(g["params"]) > 0]
@@ -621,6 +798,9 @@ def main() -> int:
             "post_matched_emb",
             "post_frozen_gamma",
             "post_depth_graded",
+            "cb_bias_nowd",
+            "cb_bias_wd01",
+            "cb_no_handle",
         ],
     )
     ap.add_argument("--preset", default="stage2_70m", choices=["stage2_70m", "tiny_smoke"])
@@ -687,6 +867,8 @@ def main() -> int:
     else:
         gamma_wd = float(args.weight_decay)
 
+    bias_wd = float(args.weight_decay) if args.arm == "cb_bias_wd01" else 0.0
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
     if args.sync_dir is not None:
         args.sync_dir.mkdir(parents=True, exist_ok=True)
@@ -747,7 +929,7 @@ def main() -> int:
     model = Stage2Transformer(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
     n_trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    opt = build_optimizer(model, peak_lr=args.peak_lr, weight_decay=args.weight_decay, gamma_wd=gamma_wd)
+    opt = build_optimizer(model, peak_lr=args.peak_lr, weight_decay=args.weight_decay, gamma_wd=gamma_wd, bias_wd=bias_wd)
 
     start_step = 0
     prior_wall_s = 0.0
@@ -783,6 +965,9 @@ def main() -> int:
         "peak_lr": args.peak_lr,
         "weight_decay": args.weight_decay,
         "gamma_wd": gamma_wd,
+        "bias_wd": bias_wd,
+        "use_qkv_bias": cfg.arm in ("cb_bias_nowd", "cb_bias_wd01"),
+        "demean_embed": cfg.arm == "cb_no_handle",
         "embed_scale": model.embed_scale,
         "val_seqs": val_seqs,
         "diag_seqs": diag_seqs,
@@ -841,11 +1026,20 @@ def main() -> int:
         with metrics_path.open("a") as f:
             f.write(json.dumps(row) + "\n")
         sync_file(metrics_path)
+        hp = diag.get("handle_probe", {})
+        hp_str = ""
+        if hp and "real" in hp:
+            hr, hnd = hp["real"], hp["rand"]
+            hp_str = (
+                f" | H0={hr['H_l0_mean']:.2f} Sh={hr['S_h_l0']:.3f} "
+                f"bSh={hr['bias_share_H_ratio']:.2f}(q={hr['bias_share_q']:.2f},k={hr['bias_share_k']:.2f}) "
+                f"Ip0={hr['I_pos_l0']:.2f}/Ip1={hr.get('I_pos_l1',0):.2f} vRnd0={hnd['var_emp_l0_mean']:.3f}"
+            )
         print(
             f"[{cfg.arm:18s} s={args.seed}] step={step:5d} tok={row['tokens']/1e6:6.1f}M "
             f"| val_bpb={diag['val_bpb']:.4f} R0={diag['R_0']:6.2f} emb={diag['eff_embed_rms']:.4f} gA0={diag['gamma_attn'][0]:.4f} "
             f"| minCosA={diag['min_cosA_stream']:+.3f} dA0={diag['dA0']:5.2f} dA1={diag['dA1']:4.2f} dM0={diag['dM0']:4.2f} E_sL0={diag['E_same_L0']:+5.2f} "
-            f"causD={diag['causal_depth']:.3f} ic={diag['ic_v3_2_max_rel_err']:.1e}",
+            f"causD={diag['causal_depth']:.3f} ic={diag['ic_v3_2_max_rel_err']:.1e}{hp_str}",
             flush=True,
         )
         if args.save_ckpts:
@@ -874,12 +1068,18 @@ def main() -> int:
 
         gnorm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0).item())
         opt.step()
+        if model.demean_embed:
+            model.project_zero_mean_embed()
 
         if step in eval_steps:
             log_eval(step, acc_loss, gnorm, lr_now)
         if args.save_latest_every > 0 and (step % args.save_latest_every == 0 or step == total_steps):
             save_latest(step)
 
+    # Save compact weights-only final.pt (~360MB) for any future post-hoc audit, then clean rolling latest.pt
+    final_path = args.out_dir / "final_model.pt"
+    torch.save({"step": total_steps, "config": asdict(cfg), "model": model.state_dict()}, final_path)
+    sync_file(final_path)
     done_path.write_text(f"completed_step={total_steps}\n")
     sync_file(done_path)
     # Clean up rolling ~1GB resume checkpoint from Drive once run is safely DONE
