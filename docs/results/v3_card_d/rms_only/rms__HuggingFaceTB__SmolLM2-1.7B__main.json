@@ -1,0 +1,25 @@
+{
+  "mode": "rms_only",
+  "model_id": "HuggingFaceTB/SmolLM2-1.7B",
+  "revision": "main",
+  "model_type": "llama",
+  "n_layers": 24,
+  "d_model": 2048,
+  "dtype": "fp32",
+  "tie_word_embeddings": true,
+  "embedding_multiplier": null,
+  "residual_multiplier": null,
+  "load_s": 37.65,
+  "total_s": 43.64,
+  "layer0_rms": {
+    "n_tokens": 32768,
+    "rms0": 0.06219,
+    "rms1": 0.508321,
+    "rms1_over_rms0": 8.1736,
+    "rms_dh0_over_rms0": 8.1408,
+    "rms_da0_over_rms0": 2.5278,
+    "rms_dm0_over_rms0": 7.1405,
+    "ic_d0_closure_rel_err": 0.0,
+    "res_mult": 1.0
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "mode": "rms_only",
+  "model_id": "ibm-granite/granite-3.1-2b-base",
+  "revision": "main",
+  "model_type": "granite",
+  "n_layers": 40,
+  "d_model": 2048,
+  "dtype": "fp32",
+  "tie_word_embeddings": true,
+  "embedding_multiplier": 12.0,
+  "residual_multiplier": 0.22,
+  "load_s": 51.49,
+  "total_s": 56.95,
+  "layer0_rms": {
+    "n_tokens": 32768,
+    "rms0": 0.251802,
+    "rms1": 0.215845,
+    "rms1_over_rms0": 0.8572,
+    "rms_dh0_over_rms0": 1.0001,
+    "rms_da0_over_rms0": 0.7942,
+    "rms_dm0_over_rms0": 0.5946,
+    "ic_d0_closure_rel_err": 0.0,
+    "res_mult": 0.22
+  }
+}

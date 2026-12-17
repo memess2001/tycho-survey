@@ -1,0 +1,25 @@
+{
+  "mode": "rms_only",
+  "model_id": "LGAI-EXAONE/EXAONE-4.0-1.2B",
+  "revision": "main",
+  "model_type": "exaone4",
+  "n_layers": 30,
+  "d_model": 2048,
+  "dtype": "fp32",
+  "tie_word_embeddings": true,
+  "embedding_multiplier": null,
+  "residual_multiplier": null,
+  "load_s": 31.12,
+  "total_s": 35.83,
+  "layer0_rms": {
+    "n_tokens": 32768,
+    "rms0": 0.027091,
+    "rms1": 0.050821,
+    "rms1_over_rms0": 1.8759,
+    "rms_dh0_over_rms0": 1.834,
+    "rms_da0_over_rms0": 0.7934,
+    "rms_dm0_over_rms0": 1.6009,
+    "ic_d0_closure_rel_err": 0.0,
+    "res_mult": 1.0
+  }
+}

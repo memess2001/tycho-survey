@@ -1,0 +1,25 @@
+{
+  "mode": "rms_only",
+  "model_id": "Qwen/Qwen2.5-1.5B",
+  "revision": "main",
+  "model_type": "qwen2",
+  "n_layers": 28,
+  "d_model": 1536,
+  "dtype": "fp32",
+  "tie_word_embeddings": true,
+  "embedding_multiplier": null,
+  "residual_multiplier": null,
+  "load_s": 35.56,
+  "total_s": 39.27,
+  "layer0_rms": {
+    "n_tokens": 32768,
+    "rms0": 0.024949,
+    "rms1": 0.492708,
+    "rms1_over_rms0": 19.749,
+    "rms_dh0_over_rms0": 19.7337,
+    "rms_da0_over_rms0": 12.7275,
+    "rms_dm0_over_rms0": 13.1821,
+    "ic_d0_closure_rel_err": 0.0,
+    "res_mult": 1.0
+  }
+}
