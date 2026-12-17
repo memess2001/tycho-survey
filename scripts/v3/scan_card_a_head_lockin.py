@@ -212,7 +212,7 @@ def eval_batch_all_layers(
                 # Gram G[h, c1, c2] = sum_d Wo[d, h, c1] Wo[d, h, c2] -> exact ||z_h W_O_h^T||^2
                 G = torch.einsum("dha,dhb->hab", Wo, Wo)  # (H, dh, dh)
                 zq = zh[:, Q_START:, :, :]  # (B, Q, H, dh)
-                zG = torch.einsum("bqha,hab->bqhb", zq, G)
+                zG = torch.einsum("nqha,hab->nqhb", zq, G)
                 sq = (zG * zq).sum(dim=-1).clamp(min=0.0)  # (B, Q, H)
                 rms = torch.sqrt(sq.mean(dim=(0, 1))).cpu().numpy()
                 out_rms[idx] = rms
