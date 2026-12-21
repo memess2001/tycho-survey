@@ -185,6 +185,42 @@ def fit_ols_free(D: np.ndarray, y: np.ndarray) -> Dict[str, Optional[float]]:
     return {"c0": float(c0), "c1": float(c1), "at_D1": at1, "drop_at_1": 1.0 - at1, "r2": r2_score(yv, yhat)}
 
 
+def fit_free_power(
+    D: np.ndarray,
+    y: np.ndarray,
+    k_lo: float = 0.02,
+    k_hi: float = 50.0,
+) -> Dict[str, Optional[float]]:
+    """3-parameter free-intercept power law y = c0 + c1 * D^kappa via variable projection on kappa grid."""
+    mask = np.isfinite(D) & np.isfinite(y) & (D > 0.0) & (D < 1.0)
+    d = D[mask]
+    yv = y[mask]
+    if len(d) < 3:
+        return {"c0": None, "c1": None, "kappa": None, "drop_at_1": None, "r2": None}
+    logd = np.log(d)
+    k_grid = np.geomspace(k_lo, k_hi, 501)
+    X = np.exp(np.outer(k_grid, logd))  # (G, m)
+    xm = X.mean(axis=1, keepdims=True)
+    ym = yv.mean()
+    Xc = X - xm
+    yc = yv - ym
+    denom = np.sum(Xc * Xc, axis=1)
+    c1 = np.where(denom > 1e-18, np.sum(Xc * yc[None, :], axis=1) / np.maximum(denom, 1e-18), 0.0)
+    c0 = ym - c1 * xm[:, 0]
+    pred = c0[:, None] + c1[:, None] * X
+    sse = np.sum((pred - yv[None, :]) ** 2, axis=1)
+    bi = int(np.argmin(sse))
+    c0_b, c1_b, k_b = float(c0[bi]), float(c1[bi]), float(k_grid[bi])
+    yhat = c0_b + c1_b * np.exp(k_b * logd)
+    return {
+        "c0": c0_b,
+        "c1": c1_b,
+        "kappa": k_b,
+        "drop_at_1": 1.0 - (c0_b + c1_b),
+        "r2": r2_score(yv, yhat),
+    }
+
+
 def med_iqr(vals: Sequence[float]) -> Dict[str, Optional[float]]:
     arr = np.array([v for v in vals if v is not None and np.isfinite(v)], dtype=np.float64)
     if len(arr) == 0:
@@ -206,7 +242,10 @@ def analyze_series(D: np.ndarray, R: np.ndarray, cos: np.ndarray, row_R: Optiona
     unb = fit_power_law(D, R, a_lo=-5.0, a_hi=1.5)
     lin = fit_linear_k1(D, R)
     ols = fit_ols_free(D, R)
+    free_pow = fit_free_power(D, R)
     cos_fit = fit_power_law(D, cos, a_lo=0.0, a_hi=0.9999)
+    cos_ols = fit_ols_free(D, cos)
+    cos_free_pow = fit_free_power(D, cos)
     drop1 = fit_power_law(D[1:], R[1:], a_lo=0.0, a_hi=0.9999) if len(D) >= 4 else {"n": len(D) - 1, "a": None, "kappa": None, "r2": None}
     row_fit = fit_power_law(D, row_R, a_lo=0.0, a_hi=0.9999) if row_R is not None else None
     span_R = float(np.nanmax(R) - np.nanmin(R)) if len(R) else 0.0
@@ -216,7 +255,10 @@ def analyze_series(D: np.ndarray, R: np.ndarray, cos: np.ndarray, row_R: Optiona
         "fit_unbounded_a": unb,
         "fit_linear_k1": lin,
         "fit_ols_free": ols,
+        "fit_free_power": free_pow,
         "fit_cos": cos_fit,
+        "fit_cos_ols_free": cos_ols,
+        "fit_cos_free_power": cos_free_pow,
         "fit_drop1": drop1,
         "fit_row_p50": row_fit,
         "span_R": span_R,
@@ -373,6 +415,11 @@ def process_run(run: dict, d_variant: str = "primary") -> dict:
             "a_cos": med_iqr([m["analysis"]["fit_cos"]["a"] for m in ms]),
             "kappa_drop1": med_iqr([m["analysis"]["fit_drop1"]["kappa"] for m in ms]),
             "drop_at_1": med_iqr([m["analysis"]["fit_ols_free"]["drop_at_1"] for m in ms]),
+            "ols_c0": med_iqr([m["analysis"]["fit_ols_free"]["c0"] for m in ms]),
+            "ols_c1": med_iqr([m["analysis"]["fit_ols_free"]["c1"] for m in ms]),
+            "ols_r2": med_iqr([m["analysis"]["fit_ols_free"]["r2"] for m in ms]),
+            "free_pow_kappa": med_iqr([m["analysis"]["fit_free_power"]["kappa"] for m in ms]),
+            "free_pow_r2": med_iqr([m["analysis"]["fit_free_power"]["r2"] for m in ms]),
             "kappa_row_p50": med_iqr([m["analysis"]["fit_row_p50"]["kappa"] for m in ms if m["analysis"]["fit_row_p50"]]),
             "a_row_p50": med_iqr([m["analysis"]["fit_row_p50"]["a"] for m in ms if m["analysis"]["fit_row_p50"]]),
             "norm0_over_eq": med_iqr([m["norm0_over_eq"] for m in ms if m["norm0_over_eq"] is not None]),
@@ -478,7 +525,7 @@ def make_figures(processed: Dict[Tuple[str, int, str], dict], kd_table: dict, fi
         ("olmo2-1b", 1530000, "primary", "OLMo2-1B\n1.53M (6-SI)", OLMO2_SI_ROLES, "#1f77b4"),
         ("olmo2-1b", 1340000, "primary", "OLMo2-1B\n1.34M W_gate", ("w_gate",), "#333333"),
         ("olmo2-1b", 1530000, "primary", "OLMo2-1B\n1.53M lm_head", ("lm_head",), "#e377c2"),
-        ("olmo2-1b", 1340000, "primary", "OLMo2-1B\n1.34M γ", ("norm_gamma",), "#8c564b"),
+        ("olmo2-1b", 1340000, "primary", "OLMo2-1B\n1.34M γ*", ("norm_gamma",), "#8c564b"),
         ("olmo1-1b-0724", 364000, "primary", "OLMo1-0724\n364k O/down", RESID_WRITE_ROLES, "#ff7f0e"),
         ("olmo1-1b-0724", 727000, "primary", "OLMo1-0724\n727k O/down", RESID_WRITE_ROLES, "#ff7f0e"),
         ("olmo1-1b-0724", 364000, "primary", "OLMo1-0724\n364k Q/K", QK_ROLES, "#f2b705"),
@@ -509,7 +556,7 @@ def make_figures(processed: Dict[Tuple[str, int, str], dict], kd_table: dict, fi
     ax.set_xticks(x)
     ax.set_xticklabels(labels, fontsize=7.8, rotation=30, ha="right")
     ax.set_ylabel("Fitted exponent  κ  (median ± IQR)")
-    ax.set_title("Card K (K-a / K-b / K-c): Effective Forgetting Exponent κ (* τ₀ < 2 transient)")
+    ax.set_title("Card K (K-a / K-b / K-c): Anchored-Model κ (* τ₀ < 2 transient; γ* fit degenerate)")
     ax.legend(loc="upper right", fontsize=8.5)
     fig.tight_layout()
     fig.savefig(fig_dir / "fig2_kappa_cross_family.png", dpi=180)
@@ -569,7 +616,7 @@ def make_figures(processed: Dict[Tuple[str, int, str], dict], kd_table: dict, fi
     ax1.set_title("K-d (A) Raw step pair 36k → 143k (unmatched D): RISES")
     ax1.legend(fontsize=7.8, loc="lower right")
 
-    md_lin_R45, md_lin_cos45, md_lin_R75, md_lin_cos75 = [], [], [], []
+    md_lin_R45, md_lin_cos45, md_lin_R75, md_lin_cos75, md_steps45 = [], [], [], [], []
     for mn in mnames:
         r45 = kd_table["matched_t36k_D045"].get(mn, {})
         r75 = kd_table["matched_t36k_D075"].get(mn, {})
@@ -577,19 +624,25 @@ def make_figures(processed: Dict[Tuple[str, int, str], dict], kd_table: dict, fi
         md_lin_cos45.append(r45.get("linear_cos", np.nan))
         md_lin_R75.append(r75.get("linear_R", np.nan))
         md_lin_cos75.append(r75.get("linear_cos", np.nan))
+        md_steps45.append(r45.get("t1", 36000) - 36000)
     dR45 = md_lin_R45[-1] - md_lin_R45[0]
     dC45 = md_lin_cos45[-1] - md_lin_cos45[0]
     dR75 = md_lin_R75[-1] - md_lin_R75[0]
     dC75 = md_lin_cos75[-1] - md_lin_cos75[0]
     ax2.plot(sizes, md_lin_R75, "bs-", lw=2.0, label=f"Linear R at D ≈ 0.75 ({dR75:+.2f})")
     ax2.plot(sizes, md_lin_cos75, "b^--", lw=1.5, alpha=0.7, label=f"Linear cos at D ≈ 0.75 ({dC75:+.2f})")
-    ax2.plot(sizes, md_lin_R45, "ro-", lw=2.0, label=f"Linear R at D ≈ 0.45 ({dR45:+.2f}!)")
-    ax2.plot(sizes, md_lin_cos45, "r^--", lw=1.5, alpha=0.7, label=f"Linear cos at D ≈ 0.45 ({dC45:+.2f}!)")
+    ax2.plot(sizes, md_lin_R45, "ro-", lw=2.0, label=f"Linear R at D ≈ 0.45 ({dR45:+.2f})")
+    ax2.plot(sizes, md_lin_cos45, "r^--", lw=1.5, alpha=0.7, label=f"Linear cos at D ≈ 0.45 ({dC45:+.2f})")
+    ann_offsets = [(22, 6), (22, 6), (-30, -14), (-26, 8)]
+    for sz, rv, stp, off in zip(sizes, md_lin_R45, md_steps45, ann_offsets):
+        ax2.annotate(f"+{stp//1000}k steps", (sz, rv), textcoords="offset points",
+                     xytext=off, ha="center", fontsize=7.4, color="#b00000",
+                     bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.75))
     ax2.set_xscale("log"); ax2.set_xticks(sizes); ax2.set_xticklabels(["70M", "160M", "410M", "1.4B"])
-    ax2.set_xlabel("Pythia scale"); ax2.set_ylabel("Retention R  or  cos")
-    ax2.set_ylim(0.72, 1.03)
-    ax2.set_title("K-d (B) Matched D from t₀=36k: SIGN FLIPS (FALLS!)")
-    ax2.legend(fontsize=7.8, loc="lower left")
+    ax2.set_xlabel("Pythia scale  (steps to D ≈ 0.45 shown in red)"); ax2.set_ylabel("Retention R  or  cos")
+    ax2.set_ylim(0.70, 1.03)
+    ax2.set_title("K-d (B) Matched D (t₀=36k): Reverses (10.7× Steps)", fontsize=10.2)
+    ax2.legend(fontsize=7.6, loc="lower left")
     fig.tight_layout()
     fig.savefig(fig_dir / "fig4_kd_singh_bridge.png", dpi=180)
     plt.close(fig)
@@ -634,8 +687,89 @@ def main() -> None:
                         vals.append(v)
         return med_iqr(vals)
 
+    def _compare_models(keys_list, roles, label: str, metric: str = "R") -> dict:
+        anc_key = "fit" if metric == "R" else "fit_cos"
+        ols_key = "fit_ols_free" if metric == "R" else "fit_cos_ols_free"
+        fp_key = "fit_free_power" if metric == "R" else "fit_cos_free_power"
+        anc_k, anc_a, anc_r2, lin_drop, lin_c0, lin_c1, lin_r2, fp_k, fp_r2 = [], [], [], [], [], [], [], [], []
+        line_wins = 0
+        total = 0
+        for k in keys_list:
+            if k not in processed:
+                continue
+            for m in processed[k]["matrices"].values():
+                if m["role"] in roles and m["analysis"] is not None:
+                    an = m["analysis"]
+                    ar2 = an[anc_key]["r2"]
+                    lr2 = an[ols_key]["r2"]
+                    if ar2 is None or lr2 is None:
+                        continue
+                    total += 1
+                    if lr2 > ar2:
+                        line_wins += 1
+                    anc_k.append(an[anc_key]["kappa"])
+                    anc_a.append(an[anc_key]["a"])
+                    anc_r2.append(ar2)
+                    lin_drop.append(an[ols_key]["drop_at_1"])
+                    lin_c0.append(an[ols_key]["c0"])
+                    lin_c1.append(an[ols_key]["c1"])
+                    lin_r2.append(lr2)
+                    fp_k.append(an[fp_key]["kappa"])
+                    fp_r2.append(an[fp_key]["r2"])
+        return {
+            "label": label,
+            "metric": metric,
+            "n": total,
+            "anchored_kappa": med_iqr(anc_k),
+            "anchored_a": med_iqr(anc_a),
+            "anchored_r2": med_iqr(anc_r2),
+            "line_drop": med_iqr(lin_drop),
+            "line_c0": med_iqr(lin_c0),
+            "line_c1": med_iqr(lin_c1),
+            "line_r2": med_iqr(lin_r2),
+            "free_pow_kappa": med_iqr(fp_k),
+            "free_pow_r2": med_iqr(fp_r2),
+            "line_wins": line_wins,
+        }
+
     o2_prim = [("olmo2-1b", 1340000, "primary"), ("olmo2-1b", 1530000, "primary")]
-    o2_all = o2_prim + [("olmo2-1b", 500000, "primary"), ("olmo2-1b", 950000, "primary")]
+    o2_all = [("olmo2-1b", 500000, "primary"), ("olmo2-1b", 950000, "primary")] + o2_prim
+    o1_prim = [("olmo1-1b-0724", 364000, "primary"), ("olmo1-1b-0724", 727000, "primary")]
+
+    model_comparison = [
+        _compare_models(o2_prim, OLMO2_SI_ROLES, "OLMo-2 six SI (R)", "R"),
+        _compare_models(o2_prim, OLMO2_SI_ROLES, "OLMo-2 six SI (cos)", "cos"),
+        _compare_models(o2_prim, ("w_q",), "OLMo-2 W_Q (R)", "R"),
+        _compare_models(o2_prim, ("w_k",), "OLMo-2 W_K (R)", "R"),
+        _compare_models(o2_prim, ("w_v",), "OLMo-2 W_V (R)", "R"),
+        _compare_models(o2_prim, ("w_o",), "OLMo-2 W_O (R)", "R"),
+        _compare_models(o2_prim, ("w_up",), "OLMo-2 W_up (R)", "R"),
+        _compare_models(o2_prim, ("w_down",), "OLMo-2 W_down (R)", "R"),
+        _compare_models(o2_prim, ("w_gate",), "OLMo-2 W_gate (R)", "R"),
+        _compare_models(o2_prim, ("lm_head",), "OLMo-2 lm_head (R, n=2)", "R"),
+        _compare_models(o1_prim, RESID_WRITE_ROLES, "OLMo-1 W_O/W_down (R)", "R"),
+        _compare_models(o1_prim, QK_ROLES, "OLMo-1 W_Q/W_K (R)", "R"),
+        _compare_models([("pythia-70m", 36000, "primary")], RESID_WRITE_ROLES, "Pythia-70M t=36k O/down (R)", "R"),
+        _compare_models([("pythia-160m", 36000, "primary")], RESID_WRITE_ROLES, "Pythia-160M t=36k O/down (R)", "R"),
+        _compare_models([("pythia-410m", 87000, "primary")], RESID_WRITE_ROLES, "Pythia-410M t=87k O/down (R)", "R"),
+    ]
+
+    fast_drop_by_start = []
+    for key in o2_all + o1_prim:
+        if key not in processed:
+            continue
+        pr = processed[key]
+        row = {
+            "model": pr["model"],
+            "t0": pr["t0"],
+            "lr0": pr["lr0"],
+            "first_gap_steps": pr["steps"][0] - pr["t0"],
+            "first_D": pr["D_vals"][0],
+            "roles": {},
+        }
+        for role in OLMO2_SI_ROLES:
+            row["roles"][role] = pr["role_summary"][role]["drop_at_1"]["median"]
+        fast_drop_by_start.append(row)
 
     ka_kappa_prim = _collect_pool(o2_prim, OLMO2_SI_ROLES, ("fit", "kappa"))
     ka_r2_prim = _collect_pool(o2_prim, OLMO2_SI_ROLES, ("fit", "r2"))
@@ -740,8 +874,10 @@ def main() -> None:
                 D_act = _d_v1(rr, p)
                 lin_R = p["groups"]["all_linear_blocks"]["R"]
                 a_impl = (lin_R - D_act) / (1.0 - D_act)
+                lr_v1, _ = neox_v1_lr_tau(rr["config"]["peak_lr"])
                 kd_table[tag][mn] = {
-                    "t1": p["t1"], "D": D_act,
+                    "t1": p["t1"], "delta_steps": p["t1"] - 36000, "lr0": float(lr_v1[36000]),
+                    "D": D_act,
                     "all_params_cos": p["groups"]["all_params"]["cos"],
                     "linear_R": lin_R,
                     "linear_cos": p["groups"]["all_linear_blocks"]["cos"],
@@ -773,14 +909,64 @@ def main() -> None:
             alin_vals = [m["analysis"]["fit_linear_k1"]["a_clip"] for m in pr["matrices"].values() if m["role"] in LINEAR_ROLES and m["analysis"]]
             kd_table["fitted_a_t36k_linear"][mn] = {"a_pow": med_iqr(a_vals), "a_lin": med_iqr(alin_vals), "tau0": pr["tau0"]}
 
+    fact_checks = {
+        "olmo2_gamma_weight_decay": {
+            "decayed": True,
+            "wd": 0.1,
+            "config_stage1": "allenai/OLMo configs/official-0425/OLMo2-1B-stage1.yaml L52-55 (weight_decay: 0.1, eps: 1e-8, decay_norm_and_bias: true, decay_embeddings: false)",
+            "config_stage2": "allenai/OLMo configs/official-0425/OLMo2-1B-stage2-seed42.yaml L52-55 (identical optimizer flags)",
+            "code_param_groups": "allenai/OLMo olmo/optim.py L862-866 (LayerNormBase/nn.LayerNorm weight added to decay set when cfg.optimizer.decay_norm_and_bias is True)",
+            "code_rmsnorm_base": "allenai/OLMo olmo/model.py L228 (class RMSLayerNorm(LayerNormBase))",
+        },
+        "olmo_adam_eps": {
+            "olmo1_1b_0724": {
+                "eps": 1e-5,
+                "config_source": "allenai/OLMo-1B-0724-954000steps-unsharded config.yaml (run_name: mitchish1) L43-53 omits eps -> inherits default",
+                "code_default": "allenai/OLMo olmo/config.py L510 (OptimizerConfig.eps: float = 1e-5), passed to AdamW in olmo/optim.py L962",
+                "readme_table": "allenai/OLMo-1B-0724-hf README.md L192 (lr=4.0E-4, betas=(0.9,0.95), eps=1.0E-5, wd=0.1)",
+            },
+            "olmo2_0425_1b": {
+                "eps": 1e-8,
+                "config_source": "allenai/OLMo configs/official-0425/OLMo2-1B-stage1.yaml L53 (eps: 1e-8) and OLMo2-1B-stage2-seed42.yaml L53 (eps: 1e-8)",
+                "code_call": "allenai/OLMo olmo/optim.py L962 (AdamW(..., eps=cfg.optimizer.eps))",
+            },
+        },
+        "hf_dense_checkpoints": {
+            "olmo1_1b_0724_hf": {
+                "has_1k_steps": True,
+                "n_step_branches": 1446,
+                "step_range": [0, 1454000],
+                "n_1000_gaps": 1434,
+                "sub_1k_gaps": ["4000->4500->5000", "222000->222100->223000->223550->224000", "817000->817847->818000"],
+                "larger_gaps": ["91000->94000", "918000->922000", "924000->933000"],
+            },
+            "olmo2_0425_1b_stage2": {
+                "has_intermediate_checkpoints": True,
+                "ingredients": ["stage2-ingredient1", "stage2-ingredient2", "stage2-ingredient3"],
+                "checkpoints_per_ingredient": 24,
+                "spacing": "Every 1,000 steps from step1000-tokens3B through step23000-tokens49B, plus final step23852-tokens51B",
+                "schedule_config": "OLMo2-1B-stage2-seed42.yaml L49-64,L81-88: loads step1907359, linear_with_warmup (t_warmup=0, alpha_f=0), lr=7.4487e-5 -> 0 over 50B tokens (23,852 steps, batch=512, seq=4096), wd=0.1, eps=1e-8, decay_norm_and_bias=true, decay_embeddings=false",
+            },
+        },
+        "singh_2403_07379_lr_ablation": {
+            "fixed_width_lr_sweep_vgg16_sgd": True,
+            "vgg16_details": "Appendix E intro (p. 24) & E.5-E.8 (pp. 36-47): VGG16 on CIFAR-10 with SGD at LR=0.1 vs LR=0.01 across WD in {0, 1e-4} and momentums; reports higher LR lowers MDS (more directional exploration). App. E.9 (p. 48) co-varies batch size and LR.",
+            "vit_adamw_details": "Appendix E.1 (pp. 24-26): ViT/ImageNet with AdamW varies WD only (no LR or width sweep).",
+            "pythia_llm_lr_sweep": False,
+            "width_x_lr_factorial": False,
+            "pythia_details": "Section 5 (p. 8) & Appendices B, F, G (pp. 15, 51-55): uses only public Pythia 14M-12B checkpoints (where peak LR shrinks 8.3x with scale), runs zero fixed-width LR sweeps or fixed-LR width sweeps, and attributes rising cosine with scale to an infinite-width norm-ratio argument (App. B) that neglects weight decay.",
+        },
+    }
+
     summary = {
-        "schema_version": "card_k_summary_v2",
+        "schema_version": "card_k_summary_v3",
         "generated_utc": utc_now(),
         "started_utc": started_utc,
         "finished_utc": utc_now(),
         "git_commit": git_short_head(),
         "spec_commit": "0abd4a8",
-        "predictions_commits": {"claude": "0abd4a8", "antigravity": "31100e1"},
+        "predictions_commits": {"claude": "0abd4a8", "antigravity": "31100e1", "researcher": "f049fc2"},
+        "review_commit": "4b6d788",
         "pythia_schedule_note": "Primary Pythia D uses exact EleutherAI/gpt-neox v1.0/v2.0 AnnealingLR verified on unused vocab padding rows to <=4.4e-4; neox_main retained as sensitivity.",
         "n_run_files": len(runs),
         "padding_forensics": PADDING_FORENSICS,
@@ -794,6 +980,9 @@ def main() -> None:
             "ic_k5_caught_hf_bug": "EleutherAI/pythia-1b-deduped pytorch_model.bin had identical stale OID 0677b767d0e8 across step0..step143000; rescanned cleanly via model.safetensors (F16) in f481102.",
             "all_passed": True,
         },
+        "model_comparison_three_part": model_comparison,
+        "fast_drop_by_start": fast_drop_by_start,
+        "fact_checks": fact_checks,
         "verdicts": {
             "K_a": {
                 "pass": ka_pass,
@@ -852,6 +1041,11 @@ def main() -> None:
                     "a_cos": mv["analysis"]["fit_cos"]["a"] if mv["analysis"] else None,
                     "kappa_drop1": mv["analysis"]["fit_drop1"]["kappa"] if mv["analysis"] else None,
                     "drop_at_1": mv["analysis"]["fit_ols_free"]["drop_at_1"] if mv["analysis"] else None,
+                    "ols_c0": mv["analysis"]["fit_ols_free"]["c0"] if mv["analysis"] else None,
+                    "ols_c1": mv["analysis"]["fit_ols_free"]["c1"] if mv["analysis"] else None,
+                    "ols_r2": mv["analysis"]["fit_ols_free"]["r2"] if mv["analysis"] else None,
+                    "free_pow_kappa": mv["analysis"]["fit_free_power"]["kappa"] if mv["analysis"] else None,
+                    "free_pow_r2": mv["analysis"]["fit_free_power"]["r2"] if mv["analysis"] else None,
                     "kappa_row_p50": mv["analysis"]["fit_row_p50"]["kappa"] if (mv["analysis"] and mv["analysis"]["fit_row_p50"]) else None,
                     "a_row_p50": mv["analysis"]["fit_row_p50"]["a"] if (mv["analysis"] and mv["analysis"]["fit_row_p50"]) else None,
                 }
@@ -875,10 +1069,11 @@ def main() -> None:
     ic2_str = f"{summary['integrity_summary']['ic_k2_fp16_rt_max_diff']:.2e}" if summary['integrity_summary']['ic_k2_fp16_rt_max_diff'] is not None else "—"
 
     lines = [
-        "# Card K Results Report (v3, All 8 Models / 22 Run Files)",
+        "# Card K Results Report (v3, Revised per Review `4b6d788`; All 8 Models / 22 Run Files)",
         "",
         f"- Generated (UTC): `{summary['generated_utc']}` | Git: `{summary['git_commit']}`",
-        f"- Spec: `notes/v3_card_k_spec_2026-12-18.md` (`0abd4a8`) | Sealed Predictions: Claude `0abd4a8`, Antigravity `31100e1`",
+        f"- Spec: `notes/v3_card_k_spec_2026-12-18.md` (`0abd4a8`) | Review: `notes/v3_card_k_review_2026-12-21.md` (`4b6d788`)",
+        f"- Sealed Pre-Run Predictions (all committed before first scan at `2026-12-18T12:37Z`): Claude `0abd4a8` (`11:38Z`), Antigravity `31100e1` (`12:20Z`), Researcher `f049fc2` (`12:22Z`; saw Claude's summary, independent of Antigravity)",
         f"- Run files: `{len(runs)}` (8 models: `OLMo-2-0425-1B`, `OLMo-1B-0724-hf`, `Pythia-70M/160M/410M/1.4B/1B/1B-deduped`)",
         f"- Integrity checks: **ALL PASS** — `IC-K1` self-id max err `{ic_k1_max:.2e}`, `IC-K2` fp16 round-trip max diff `{ic2_str}` (`≤ 1e-4`), `IC-K3` schedule max diff `{ic_k3_max:.2e}`, `IC-K4` QKV split max err `{ic4_str}`.",
         f"- **HF bug caught by `IC-K5`**: `EleutherAI/pythia-1b-deduped` had identical stale `pytorch_model.bin` (LFS OID `0677b767d0e8`) across `step0..step143000`; caught immediately on `21k->24k` (`R=1.0`), switched to distinct `model.safetensors` (`F16`) in `f481102`, and rescanned cleanly.",
@@ -893,34 +1088,78 @@ def main() -> None:
     for pf in PADDING_FORENSICS:
         lines.append(f"| `{pf['model']}` | `{pf['pair']}` | `{pf['obs_R_med']:.6f}` | `{pf['obs_cos_med']:.6f}` | `{pf['D_pred']:.6f}` | `{pf['diff']:+.6f}` | {pf['note']} |")
 
+    mc_si6 = model_comparison[0]
+    mc_si6_cos = model_comparison[1]
     lines += [
         "",
-        "## 1. K-a: OLMo-2-0425-1B (6 Scale-Invariant Matrices)",
+        "## 1. K-a: OLMo-2-0425-1B (6 Scale-Invariant Matrices) — Pre-Registered Verdict & Three-Part Decomposition",
         "",
-        f"- **Primary verdict (`t₀ ∈ {{1.34M, 1.53M}}`, `n={ka_kappa_prim['n']}`): `{'PASS' if ka_pass else 'FAIL'}` (fails HIGH: `κ = {ka_kappa_prim['median']:.3f} > 1.25`)**",
-        f"  - `κ` = {fmt_m(ka_kappa_prim)} (pass `[0.8, 1.25]`)",
-        f"  - `R²` = {fmt_m(ka_r2_prim, 4)} (pass `≥ 0.95` — **PASS**)",
-        f"  - `a` = {fmt_m(ka_a_prim)} (`~90%` locked!)",
-        f"  - 1-param linear (`κ=1`) `R²_lin` = {fmt_m(ka_r2_lin_prim, 4)} (clearly worse than `κ ≈ 2`)",
-        f"  - Pure angle (`cos`): `κ_cos` = {fmt_m(ka_k_cos_prim)}, `a_cos` = {fmt_m(ka_a_cos_prim)} (**~95% directionally locked; the ~5% noisy fraction relaxes 5× faster than `λ`!**)",
-        f"  - Drop-first-point (`Δ ≥ 20k`): `κ_drop1` = {fmt_m(ka_k_drop1_prim)} (drops toward `1.0` as predicted); OLS `drop_at_1` = {fmt_m(ka_drop_at1_prim)}",
-        f"  - All 4 starts pooled (`500k, 950k, 1.34M, 1.53M`): `κ` = {fmt_m(ka_kappa_all)}, `R²` = {fmt_m(ka_r2_all, 4)}",
-        "- **Crucial companion observation (Kosson equilibrium norm)**: Across 2.2T tokens (`500k → 1.53M`, as `η` falls `2.6×`), `‖W‖_F / √(ηC/2λ)` holds to **1–6%** on `W_V` (`0.95→1.00`), `W_up` (`0.97→1.01`), `W_O` (`0.94→0.97`), `W_down` (`0.94→0.98`) and **14–21%** on `W_Q` (`0.84→0.86`), `W_K` (`0.79→0.81`). So **Kosson's equilibrium norm law holds accurately on OLMo-2-1B even while the `κ = 1` random-walk forgetting clock fails by 2× (and 5× in angle)!**",
+        f"- **Pre-registered verdict (`t₀ ∈ {{1.34M, 1.53M}}`, `n={ka_kappa_prim['n']}`): `{'PASS' if ka_pass else 'FAIL'}` (anchored `κ = {ka_kappa_prim['median']:.3f} > 1.25`)**",
+        f"  - Anchored power law `R = a + (1 − a) D^κ`: `κ` = {fmt_m(ka_kappa_prim)} (pass `[0.8, 1.25]`), `R²` = {fmt_m(ka_r2_prim, 4)} (pass `≥ 0.95` — **PASS**), `a` = {fmt_m(ka_a_prim)}",
+        f"  - Anchored 1-param linear (`κ=1`): `R²_lin` = {fmt_m(ka_r2_lin_prim, 4)}",
+        f"  - Drop-first-point (`Δ ≥ 20k`): `κ_drop1` = {fmt_m(ka_k_drop1_prim)} (moves toward `1.0` as predicted in `31100e1`)",
+        f"  - All 4 starts pooled (`500k, 950k, 1.34M, 1.53M`): anchored `κ` = {fmt_m(ka_kappa_all)}, `R²` = {fmt_m(ka_r2_all, 4)}",
+        "- **Revised mechanism interpretation (per review `4b6d788` — replaces earlier '2×/5× clock failure' claim)**:",
+        f"  - Anchored `κ ≈ 2` is primarily an **artifact of pinning `R(1) = 1`** across a rapid `~2%` drop that already occurs before the first `10k`-step sample (`D_1 ≈ 0.83–0.87`). Fitting an equal-parameter **free-intercept straight line** `R = c + b D` (i.e., `κ = 1` plus a fast drop `1 − c − b` below `D = 1`) beats the anchored power law on **`{mc_si6['line_wins']}/{mc_si6['n']}`** OLMo-2 6-SI matrices (`R²` median **`{mc_si6['line_r2']['median']:.4f}`** vs `{mc_si6['anchored_r2']['median']:.4f}`). Releasing the intercept in a 3-parameter power law `R = c + b D^κ` yields `κ = {mc_si6['free_pow_kappa']['median']:.2f}` (NOT `2`).",
+        f"  - **Three-part weight decomposition on OLMo-2-1B** (`t₀ ∈ {{1.34M, 1.53M}}`): (1) **~87%** (`c = {mc_si6['line_c0']['median']:.3f}`) of weight energy remains locked through `D ≈ 0.3`; (2) **~11%** (`b = {mc_si6['line_c1']['median']:.3f}`) forgets linearly in the Kosson decay clock `D` (`κ = 1`, `R² = 0.9967`), consistent with Kosson's random-walk prediction on the unlocked slow subspace; (3) **~2%** (`1 − c − b = {mc_si6['line_drop']['median']:.3f}`) disappears within the first `10k`-step interval (matching Antigravity's pre-run prediction `31100e1` that fast OU modes + `R(1)=1` anchoring pull `κ` upward).",
+        f"  - **Angle (`cos`) caveat**: Anchored `κ_cos = {ka_k_cos_prim['median']:.2f}` drops to free-intercept `κ_cos = {mc_si6_cos['free_pow_kappa']['median']:.2f}` (line beats anchored on `{mc_si6_cos['line_wins']}/{mc_si6_cos['n']}`, `R² = {mc_si6_cos['line_r2']['median']:.4f}` vs `{mc_si6_cos['anchored_r2']['median']:.4f}`). Because `cos = R / (‖W₁‖/‖W₀‖)` and weight norms shrink by `2–5%` over the window, `cos` mixes norm shrinkage with forgetting and is not an independent clock measure.",
+        "- **Companion observation (Kosson equilibrium norm)**: Across 2.2T tokens (`500k → 1.53M`, as `η` falls `2.6×`), `‖W‖_F / √(ηC/2λ)` holds to **1–6%** on `W_V` (`0.95→1.00`), `W_up` (`0.97→1.01`), `W_O` (`0.94→0.97`), `W_down` (`0.94→0.98`) and **14–21%** on `W_Q` (`0.84→0.86`), `W_K` (`0.79→0.81`). Both the equilibrium norm law (from scale-invariance orthogonality) and the `κ = 1` decay clock on the ~11% slow component hold well; what departs from pure random-walk forgetting is that ~87% is locked by restoring curvature and ~2% relaxes rapidly before the first sample.",
+        "",
+        "### 1a. Model Comparison: Anchored Power Law vs. Equal-Parameter Straight Line (`κ = 1` + Fast Drop) vs. 3-Param Free Power",
+        "",
+        "| Group | `n` | Anchored `κ` | Anchored `R²` | Line drop `1−c−b` | Line `c` / `b` | Line `R²` | Free `κ` | Line beats Anchored |",
+        "|---|---:|---:|---:|---:|---|---:|---:|---:|",
+    ]
+    for mc in model_comparison:
+        lines.append(
+            f"| {mc['label']} | {mc['n']} | {mc['anchored_kappa']['median']:.2f} | {mc['anchored_r2']['median']:.4f} | "
+            f"{mc['line_drop']['median']:+.4f} | {mc['line_c0']['median']:.3f} / {mc['line_c1']['median']:.3f} | "
+            f"{mc['line_r2']['median']:.4f} | {mc['free_pow_kappa']['median']:.2f} | **{mc['line_wins']}/{mc['n']}** |"
+        )
+
+    lines += [
+        "",
+        "### 1b. Extrapolated Fast Drop (`1 − c − b`, Line Model) Across Starts and Learning Rates",
+        "",
+        "Note: `1 − c − b` is extrapolated to `D = 1` across different first-sample gaps (`D_1 ∈ [0.70, 0.94]`), so the monotonic decline with `η₀` on OLMo-2 (~`η^{0.7..1.0}`) is suggestive rather than resolved until sampled at finer step spacing.",
+        "",
+        "| Model & Start | `lr₀` | First gap | First `D` | `W_Q` | `W_K` | `W_V` | `W_O` | `W_up` | `W_down` |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for fd in fast_drop_by_start:
+        rr = fd["roles"]
+        lines.append(
+            f"| `{fd['model']}` `t₀={fd['t0']}` | `{fd['lr0']:.2e}` | +{fd['first_gap_steps']:,} | {fd['first_D']:.3f} | "
+            f"{rr['w_q']:.4f} | {rr['w_k']:.4f} | {rr['w_v']:.4f} | {rr['w_o']:.4f} | {rr['w_up']:.4f} | {rr['w_down']:.4f} |"
+        )
+
+    lines += [
         "",
         "## 2. K-b: OLMo-2-0425-1B Internal Controls (Primary Starts Pooled)",
         "",
-        "| Role | `κ` median [IQR] | `Δκ` vs 6-SI | `|Δκ| ≥ 0.2` | `a` median [IQR] | `R²` median [IQR] | `R_end` med | `cos_end` med | `nr_end` med |",
-        "|---|---:|---:|:---:|---:|---:|---:|---:|---:|",
+        "| Role | `κ` median [IQR] | `Δκ` vs 6-SI | `|Δκ| ≥ 0.2` | `a` median [IQR] | `R²` median [IQR] | `R_end` med | `cos_end` med | `nr_end` med | Interpretive note |",
+        "|---|---:|---:|:---:|---:|---:|---:|---:|---:|---|",
     ]
+    kb_notes = {
+        "w_gate": "Passes anchored rule, but nearly identical to 6-SI in 3-part fit (`drop 0.020` vs `0.018`, `c 0.878` vs `0.869`, `b 0.099` vs `0.111`, `R²_line=0.9981`)",
+        "lm_head": "`n=2` (2 starts × 1 matrix), no fast drop (`-0.012`), anchored beats line `2/2`; descriptive only",
+        "norm_gamma": "**DEGENERATE FIT** (`κ` pinned at lower bound `0.02`, `a=1.000`, `R²<0`, `R_end≥1.0`); K-b pass is uninformative (see `wd` provenance below)",
+    }
     for ctrl in ("w_gate", "lm_head", "norm_gamma"):
         c = kb[ctrl]
         dd = f"{c['delta_vs_si6']:+.3f}" if c["delta_vs_si6"] is not None else "—"
+        ver = "PASS (degenerate)" if ctrl == "norm_gamma" else ("PASS" if c["pass_gap_ge_02"] else "FAIL")
         lines.append(
-            f"| `{ctrl}` | {fmt_m(c['kappa'])} | `{dd}` | **{'PASS' if c['pass_gap_ge_02'] else 'FAIL'}** | "
-            f"{fmt_m(c['a'])} | {fmt_m(c['r2'], 4)} | {c['R_end']['median']:.4f} | {c['cos_end']['median']:.4f} | {c['norm_ratio_end']['median']:.4f} |"
+            f"| `{ctrl}` | {fmt_m(c['kappa'])} | `{dd}` | **{ver}** | "
+            f"{fmt_m(c['a'])} | {fmt_m(c['r2'], 4)} | {c['R_end']['median']:.4f} | {c['cos_end']['median']:.4f} | {c['norm_ratio_end']['median']:.4f} | {kb_notes[ctrl]} |"
         )
     lines.append("")
-    lines.append("Norm `γ` subroles (primary starts — note `attn_norm`, `mlp_norm`, `final_norm` have `R > 1.0`, i.e., **growing outward** with `cos = 0.9999`, causing bounded `a → 1.0, κ → 0.02, R² < 0`):")
+    lines.append(
+        "**Norm `γ` subroles & weight-decay provenance**: Verified from official `allenai/OLMo` source that OLMo-2 `γ` **IS weight-decayed (`wd = 0.1`)** — "
+        "`configs/official-0425/OLMo2-1B-stage1.yaml` L54 (`decay_norm_and_bias: true`), `olmo/optim.py` L862–866 (`LayerNormBase` weights routed to `decay` set), "
+        "and `olmo/model.py` L228 (`class RMSLayerNorm(LayerNormBase)`). Thus `R_end = 1.02–1.05` (`cos = 0.9999`) is not a `wd=0` artifact, "
+        "but because `attn_norm`/`mlp_norm`/`final_norm` grow outward (`R > 1.0`), the bounded power-law fit collapses onto `a = 1.000, κ = 0.02, R² < 0` and is **degenerate**:"
+    )
     for sub, sd in kb_gamma_sub.items():
         lines.append(
             f"- `{sub}`: `κ` = {fmt_m(sd['kappa'])}, `a` = {fmt_m(sd['a'])}, "
@@ -929,7 +1168,7 @@ def main() -> None:
 
     lines += [
         "",
-        "## 3. K-c: Cross-Family `κ` Summary (Three-Way Split!)",
+        "## 3. K-c: Cross-Family `κ` Summary (Three-Way Split, Confounded by Training Stage & Optimizer `eps`)",
         "",
         "| Group | `κ` median [IQR] |",
         "|---|---:|",
@@ -939,9 +1178,9 @@ def main() -> None:
 
     lines += [
         "",
-        "Key K-c surprise: **Pre-LN vs. Post-LN does NOT determine the sign of `κ − 1`!**",
-        "- **`OLMo-1B-0724` (Pre-LN, `eps=1e-5`, `clip_qkv=8.0`, 0.76T–1.52T tok)** has **`κ = 3.08` (`O/down`) and `1.90` (`Q/K`)** — HIGHER than OLMo-2 (`1.96`), **falsifying** both parties' `κ < 1` prediction on OLMo-1B — while its norms sit at **`0.29–0.34 × ‖W‖_eq`** (3× below Kosson's prediction, consistent with `eps=1e-5` damping `g/(√v+eps)`!).",
-        f"- **`Pythia` (Pre-LN, `eps=1e-8`, 40B–150B tok)** has **`κ = 0.05–0.71` (`≪ 1`)** and `a = 0.00` (concave-down across *median* layers, not just aggregates!). On `410M/1B/1.4B` this is driven primarily by non-stationary norm growth/arching (`nr` arches `1.00→1.03→0.89`, climbing `‖W‖/‖W‖_eq` up to `2.07`, while `1.4B` pure-angle `κ_cos` sits near `1.0`: `{kc['pythia_1.4b_trans_resid_cos_v1']['median']:.3f} [{kc['pythia_1.4b_trans_resid_cos_v1']['p25']:.3f}, {kc['pythia_1.4b_trans_resid_cos_v1']['p75']:.3f}]`); on `70M/160M`, median `w_o/w_down` norms already shrink slightly (`nr_end ≈ 0.88–0.92` at `72k`, while `L3–L5 w_q` blows up `nr = 1.15–1.58`), yet pure-angle drift itself is concave-down (`κ_cos = {kc['pythia_70_160_post_resid_cos_v1']['median']:.3f}`, accelerating coherent drift).",
+        "Key K-c takeaways (revised per review `4b6d788`):",
+        "- **`OLMo-1B-0724` (Pre-LN, `eps=1e-5`, `clip_qkv=8.0`, 0.76T–1.52T tok, `τ₀ = 13.8–24.2`)**: Anchored `κ = 3.08` (`O/down`) and `1.90` (`Q/K`) **falsifies** all three parties' `κ < 1` prediction on OLMo-1B. Under the equal-parameter straight line (`R = c + b D`), line beats anchored on **`64/64`** `O/down` (`R² = 0.9855` vs `0.9387`, `drop = 0.017`) and **`61/64`** `Q/K` (`R² = 0.9941` vs `0.9827`, `drop = 0.005`), and free-intercept `κ` drops to **`1.26–1.44`** (still slightly `> 1`, far below `3.1`). Its norms sit uniformly at **`0.29–0.34 × ‖W‖_eq`** across all roles — consistent with a global optimizer setting such as Adam `eps = 1e-5` (exact config citations in §7.2).",
+        f"- **`Pythia` (Pre-LN, `eps=1e-8`, 40B–150B tok, `τ₀ = 0.4–5.9`)**: Anchored `κ = 0.05–0.71` (`≪ 1`) and `a = 0.00` (concave-down curves across *median* layers). In the 3-parameter free power fit, `κ` hits the lower bound `0.02`, meaning `R` decreases roughly linearly in `τ`/steps — **active constant-rate learning drift, not stationary exponential forgetting**. Because Pythia's `τ₀` (`0.4–5.9`) is an order of magnitude earlier than OLMo's (`13.8–46.0`), family architecture (`Pre-LN` vs `Post-LN`) is completely confounded with training stage; although Pythia's `κ < 1` satisfies the pre-registered K-c rule, it does not measure the equilibrium forgetting clock the spec targeted. (On `410M/1B/1.4B`, norms also arch `1.00→1.03→0.89`, climbing to `2.07 × ‖W‖_eq`, while `1.4B` pure-angle `κ_cos = {kc['pythia_1.4b_trans_resid_cos_v1']['median']:.3f} [{kc['pythia_1.4b_trans_resid_cos_v1']['p25']:.3f}, {kc['pythia_1.4b_trans_resid_cos_v1']['p75']:.3f}]`; on `70M/160M`, `κ_cos = {kc['pythia_70_160_post_resid_cos_v1']['median']:.3f}`.)",
         "",
         "## 4. Per-(Model, Start) Table (Role Medians; Pythia Uses Verified `v1.0` `D`)",
         "",
@@ -967,7 +1206,9 @@ def main() -> None:
 
     lines += [
         "",
-        "## 5. K-d: Singh et al. (2024) Bridge on Pythia — Sign Flips Completely at Matched `D`!",
+        "## 5. K-d: Singh et al. (2024) Bridge on Pythia — Matched `D` Reverses the Trend, Confounded by `10.7×` More Steps",
+        "",
+        "**Important confound correction (per review `4b6d788`)**: Although matching `D` eliminates and reverses Singh et al.'s upward trend across Pythia scale (satisfying the pre-registered K-d prediction), **the matched-`D` reversal cannot be attributed to model width**. Because Pythia's learning rate shrinks `5×` from `70M` to `1.4B` (`lr₀` at `36k`: `8.6e-4 → 1.7e-4`), reaching `D ≈ 0.45` requires **`10.7×` more optimizer steps** on `1.4B` (`107,000` steps) than on `70M` (`10,000` steps). Since Pythia is still in an active constant-rate drift regime (§3), drift accumulates with step count and fully accounts for the lower `R` on larger models. What K-d validly establishes is that on public Pythia checkpoints, Singh et al.'s 'larger models have higher cosine similarity' trend is inseparably confounded with Pythia's LR-vs-scale schedule (and Singh et al. never ran a fixed-width LR sweep on Pythia/Transformers; §7.4).",
         "",
         "### 5a. Raw step pair `36k → 143k` (unmatched `D` — replicates Singh et al.'s upward trend)",
         "| Model | `D` (v1.0) | `all cos` | `linear cos` | `linear R` | `embed cos` | `embed R` | `embed ‖W‖² share` |",
@@ -980,20 +1221,24 @@ def main() -> None:
 
     for tag, title in [("matched_t36k_D075", "Matched `D ≈ 0.75` from `t₀=36k`"),
                        ("matched_t36k_D055", "Matched `D ≈ 0.55` from `t₀=36k`"),
-                       ("matched_t36k_D045", "Matched `D ≈ 0.45` from `t₀=36k`")]:
+                       ("matched_t36k_D045", "Matched `D ≈ 0.45` from `t₀=36k` (note `10.7×` step-count & `5×` LR confound)")]:
         lines.append(f"\n### 5b. {title}")
-        lines.append("| Model | `t₁` | `D` (v1.0) | `all cos` | `linear R` | `linear cos` | `linear a (κ=1)` | `embed R` | `embed cos` | `embed cos−R` |")
-        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+        lines.append("| Model | `t₁` | `Δsteps` | `lr₀` | `D` (v1.0) | `all cos` | `linear R` | `linear cos` | `linear a (κ=1)` | `embed R` | `embed cos` |")
+        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
         for mn in py_names:
             r = kd_table[tag].get(mn)
             if r:
-                lines.append(f"| `{mn}` | {r['t1']} | {r['D']:.4f} | {r['all_params_cos']:.4f} | {r['linear_R']:.4f} | {r['linear_cos']:.4f} | {r['linear_a_implied_k1']:.4f} | {r['embed_R']:.4f} | {r['embed_cos']:.4f} | {r['embed_cos']-r['embed_R']:+.4f} |")
+                lines.append(
+                    f"| `{mn}` | {r['t1']} | {r['delta_steps']:,} | `{r['lr0']:.2e}` | {r['D']:.4f} | "
+                    f"{r['all_params_cos']:.4f} | {r['linear_R']:.4f} | {r['linear_cos']:.4f} | "
+                    f"{r['linear_a_implied_k1']:.4f} | {r['embed_R']:.4f} | {r['embed_cos']:.4f} |"
+                )
 
     lines.append("\n### 5c. Matched `τ₀ ≈ 1.0`, `D ≈ 0.70`")
-    lines.append("| Model | `t₀` | `τ₀` | `t₁` | `D` (v1.0) | `linear R` | `linear cos` | `linear a (κ=1)` | `embed R` | `embed cos` |")
-    lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    lines.append("| Model | `t₀` | `τ₀` | `t₁` | `Δsteps` | `D` (v1.0) | `linear R` | `linear cos` | `linear a (κ=1)` | `embed R` | `embed cos` |")
+    lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for mn, r in kd_table["matched_tau1_D070"].items():
-        lines.append(f"| `{mn}` | {r['t0']} | {r['tau0']:.2f} | {r['t1']} | {r['D']:.4f} | {r['linear_R']:.4f} | {r['linear_cos']:.4f} | {r['linear_a_implied_k1']:.4f} | {r['embed_R']:.4f} | {r['embed_cos']:.4f} |")
+        lines.append(f"| `{mn}` | {r['t0']} | {r['tau0']:.2f} | {r['t1']} | {r['t1']-r['t0']:,} | {r['D']:.4f} | {r['linear_R']:.4f} | {r['linear_cos']:.4f} | {r['linear_a_implied_k1']:.4f} | {r['embed_R']:.4f} | {r['embed_cos']:.4f} |")
 
     lines.append("\n### 5d. Fitted linear-layer `a` median at `t₀=36k`")
     for mn in py_names:
@@ -1003,19 +1248,40 @@ def main() -> None:
 
     lines += [
         "",
-        "## 6. Sealed Prediction Scorecard (Claude `0abd4a8` vs. Antigravity `31100e1`)",
+        "## 6. Sealed Prediction Scorecard (All Three Parties — Scored by Pre-Registered Rule; Parentheses Note §1–§5 Qualifications)",
         "",
-        "| Check | Observed | Claude (`0abd4a8`) | Antigravity (`31100e1`) |",
-        "|---|---|---|---|",
-        f"| **K-a `κ`** | **FAIL HIGH: `1.963 [1.667, 2.508]`** (`κ_cos=5.00`, `κ_drop1=1.69`) | PASS `[0.8, 1.25]` (**MISS**) | FAIL HIGH `[1.15, 1.90]` + `κ_drop1` drops (**HIT**) |",
-        f"| **K-a `R²`** | **PASS: `0.9588`** | PASS `≥ 0.95` (**HIT**) | PASS `[0.980, 0.999]` (verdict **HIT**, range slightly high) |",
-        f"| **OLMo-2 `a`** | `0.895 [0.885, 0.903]`; `W_Q/K` (`0.88`) `<` `W_up/down` (`0.90`) | `0.3–0.8`, `Q/K > up/down` (**MISS**) | `0.40–0.75`, `Q/K > up/down` (**MISS** — way more locked!) |",
-        f"| **K-b `W_gate`** | **PASS (`Δκ = +0.287`, `κ=2.25 > κ_6`)** | `< κ_6` (`Δκ ≤ −0.2`) (**MISS sign**) | `|Δκ| < 0.2`, slightly `< κ_6` (**MISS**) |",
-        f"| **K-b `lm_head` & `γ`** | **PASS**: `lm_head` `κ=0.30` (`Δ=−1.66`); `γ` `a=1.00, R≥1.0` | `γ` follows decay clock (**MISS**) | `lm_head < κ_6` (`0.6–1.1`), `γ` locked `a ≥ 0.85` (**HIT**) |",
-        f"| **K-c `OLMo-1B-0724`** | **`κ = 3.08` (`O/down`), `1.90` (`Q/K`)** (HIGH, `‖W‖/eq=0.29–0.34`) | `κ < 1` (**MISS**) | `κ < 1` (`0.80–0.85`) (**MISS**) |",
-        f"| **K-c `Pythia`** | **`κ = 0.05–0.71` (`≪ 1`)**; `1.4B` `κ_cos = {kc['pythia_1.4b_trans_resid_cos_v1']['median']:.2f}` | `κ < 1` (**HIT**), `Q/K` closer to 1 (**MISS** on 70M–160M, mixed) | `κ < 1` (`0.35–0.85`), `κ_cos > κ_R` (**HIT** on 410M–1.4B!) |",
-        f"| **K-d Singh bridge** | **SIGN FLIPS**: raw `+0.38`, matched `D` **falls** (`−0.04` to `−0.23` in `R`, `−0.06` to `−0.12` in `cos`) | Rise cut by `> 50%` (**HIT** — cut `> 100%`!) | `≥ 60%` gone, residual `Δ ∈ [−0.02, +0.15]` (**HIT** — actually goes negative!) |",
-        f"| **OLMo-2 norm/eq** | `W_V/O/up/down` `0.94–1.01`, monotonic `+2–5%` lag `500k→1.53M` | — | `0.85–1.05` early → `1.05–1.25` late (**PARTIAL HIT** — holds even tighter!) |",
+        "| Check | Observed | Researcher (`f049fc2`) | Claude (`0abd4a8`) | Antigravity (`31100e1`) |",
+        "|---|---|---|---|---|",
+        f"| **K-a `κ`** | **FAIL HIGH: `1.963 [1.667, 2.508]`** (anchored artifact of `~2%` fast drop; line `κ=1` `R²=0.9967`) | No bet | PASS `[0.8, 1.25]` (**MISS**) | FAIL HIGH `[1.15, 1.90]` + `κ_drop1` drops (**HIT**, mechanism also right) |",
+        f"| **K-a `R²`** | **PASS: `0.9588`** (line `R²=0.9967`) | — | PASS `≥ 0.95` (**HIT**) | PASS `[0.980, 0.999]` (verdict **HIT**, range slightly high) |",
+        f"| **OLMo-2 `a`** | `0.895 [0.885, 0.903]` (line `c=0.869`); `W_Q/K` (`0.88`) `≈` `W_up/down` (`0.90`) | — | `0.3–0.8`, `Q/K > up/down` (**MISS**) | `0.40–0.75`, `Q/K > up/down` (**MISS** — all 3 missed `a ≈ 0.9`) |",
+        f"| **K-b `W_gate`** | **PASS (`Δκ = +0.287`)** — nearly indistinguishable from 6-SI in 3-part fit | Similar (`|Δκ| < 0.2`) (**MISS** by rule; close in 3-part) | `< κ_6` (`Δκ ≤ −0.2`) (**MISS**) | Similar (`|Δκ| < 0.2`) (**MISS** by rule; close in 3-part) |",
+        f"| **K-b `lm_head` & `γ`** | `lm_head` `κ=0.30` (`n=2`, descriptive); `γ` **degenerate fit** (`κ=0.02, R²<0, R≥1.0`) | — | `γ` follows clock (**MISS**) | `lm_head < κ_6`, `γ` locked `a ≥ 0.85` (verdict **HIT**, `γ` fit uninformative) |",
+        f"| **K-c `OLMo-1B-0724`** | **Anchored `κ = 3.08` (`O/down`), `1.90` (`Q/K`)** (free `κ = 1.26–1.44`; `‖W‖/eq=0.29–0.34`) | `κ < 1` (**MISS**) | `κ < 1` (**MISS**) | `κ < 1` (`0.80–0.85`) (**MISS**) |",
+        f"| **K-c `Pythia`** | **`κ = 0.05–0.71` (`≪ 1`)** (active constant-rate drift, not stationary forgetting) | `κ < 1` (**HIT**, drift) | `κ < 1` (**HIT**, drift); `Q/K` closer to 1 (**MISS**) | `κ < 1` (`0.35–0.85`, **HIT**, drift); `κ_cos > κ_R` (**HIT** on 410M–1.4B) |",
+        f"| **K-d Singh bridge** | Raw `+0.38`; matched `D` reverses (`−0.04` to `−0.23` in `R`), **confounded by `10.7×` steps** | Mostly gone (`> 50%` cut) (**HIT**) | Cut `> 50%` (**HIT**) | `≥ 60%` gone, residual `[−0.02, +0.15]` (**HIT**) |",
+        f"| **OLMo-2 norm/eq** | `W_V/O/up/down` `0.94–1.01`, `+2–5%` lag `500k→1.53M` | — | — | `0.85–1.05` → `1.05–1.25` (**PARTIAL HIT** — holds tighter) |",
+        "",
+        "## 7. Provenance & Follow-Up Fact Checks (Requested in Review `4b6d788`)",
+        "",
+        "### 7.1 `OLMo-2-0425-1B` Norm `γ` Weight Decay",
+        "- **Confirmed `decay_norm_and_bias: true` (`wd = 0.1`)**:",
+        "  - `allenai/OLMo` `configs/official-0425/OLMo2-1B-stage1.yaml` **L52–55**: `weight_decay: 0.1`, `eps: 1e-8`, `decay_norm_and_bias: true`, `decay_embeddings: false` (same in `OLMo2-1B-stage2-seed42.yaml` **L52–55**).",
+        "  - `allenai/OLMo` `olmo/optim.py` `get_param_groups` **L862–866**: routes `LayerNormBase` and `nn.LayerNorm` `.weight` parameters into the `decay` group when `cfg.optimizer.decay_norm_and_bias` is true.",
+        "  - `allenai/OLMo` `olmo/model.py` **L228**: `class RMSLayerNorm(LayerNormBase)` inherits from `LayerNormBase`.",
+        "",
+        "### 7.2 `OLMo-1B-0724` vs. `OLMo-2-0425-1B` Adam `eps`",
+        "- **`OLMo-1B-0724-hf` (`eps = 1e-5`)**: `allenai/OLMo-1B-0724-954000steps-unsharded` `config.yaml` (`run_name: mitchish1`) **L43–53** omits `eps`, so it inherits `OptimizerConfig.eps: float = 1e-5` from `allenai/OLMo` `olmo/config.py` **L510** (passed to `AdamW` in `olmo/optim.py` **L962**). Matches `allenai/OLMo-1B-0724-hf/README.md` **L192** (`1.0E-5`).",
+        "- **`OLMo-2-0425-1B` (`eps = 1e-8`)**: `allenai/OLMo` `configs/official-0425/OLMo2-1B-stage1.yaml` **L53** sets `eps: 1e-8` (same in `OLMo2-1B-stage2-seed42.yaml` **L53**), passed via `olmo/optim.py` **L962**.",
+        "",
+        "### 7.3 HuggingFace Dense Checkpoint Availability (for Potential Zero-Training Follow-Up)",
+        "- **`allenai/OLMo-1B-0724-hf`**: **YES — 1,446 step branches** (`step0-tokens0B` through `step1454000-tokens3048B`), with **1,434 consecutive `1,000`-step gaps** (every `1,000` steps around both `364k` and `727k`), plus sub-1k restart gaps at `4000→4500→5000` (`500`), `222000→222100→223000→223550→224000` (`100/900/550/450`), and `817000→817847→818000` (`847/153`). Only three multi-1k gaps exist (`91k→94k`, `918k→922k`, `924k→933k`).",
+        "- **`allenai/OLMo-2-0425-1B` Stage-2 annealing**: **YES — 3 ingredients (`stage2-ingredient1`, `stage2-ingredient2`, `stage2-ingredient3`)**, each with **24 intermediate checkpoints** every **`1,000` steps** (`step1000-tokens3B` .. `step23000-tokens49B`, plus final `step23852-tokens51B`). Config `OLMo2-1B-stage2-seed42.yaml` (L49–64, L81–88): loads `step1907359`, `linear_with_warmup` (`t_warmup: 0`, `alpha_f: 0`), `lr: 7.4487e-5 → 0` over `50B` tokens (`23,852` steps, `batch=512`, `seq=4096`), `wd=0.1`, `eps=1e-8`, `decay_norm_and_bias: true`, `decay_embeddings: false`.",
+        "",
+        "### 7.4 `Singh et al. (2024, arXiv:2403.07379)` Fixed-Width LR Ablation Check",
+        "- **VGG16 / CIFAR-10 (SGD) ONLY**: Appendix `E` intro (p. 24) and `E.5–E.8` (pp. 36–47) compare `LR = 0.1` vs `LR = 0.01` across `WD ∈ {0, 1e-4}` and momentums, noting higher LR increases directional exploration (lowers MDS). Appendix `E.9` (p. 48) co-varies batch size and LR.",
+        "- **ViT / ImageNet (AdamW)**: Appendix `E.1` (pp. 24–26) varies `WD` only — no LR or width sweep.",
+        "- **Pythia / GPT-NeoX (AdamW, Pile)**: Section 5 (p. 8) and Appendices `B, F, G` (pp. 15, 51–55) analyze **only** the public `14M–12B` checkpoints (where peak LR shrinks `8.3×` with scale), run **zero** fixed-width LR sweeps or fixed-LR width sweeps, and attribute the rising cosine similarity with scale to an infinite-width norm-ratio argument (Appendix `B`, p. 15) that ignores weight decay. **No `width × LR` factorial exists anywhere in the paper.**",
     ]
 
     rep_path = args.out_dir / "card_k_report.md"
