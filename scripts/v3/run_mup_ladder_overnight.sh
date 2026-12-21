@@ -10,37 +10,56 @@ cd "$REPO_ROOT"
 PYTHON="${PYTHON:-$REPO_ROOT/.venv_gpu/bin/python}"
 DATA_DIR="${DATA_DIR:-$REPO_ROOT/work/stage2_data}"
 OUT_ROOT="${OUT_ROOT:-$REPO_ROOT/work/v3_mup_ladder}"
-BASE_LR="${1:-4e-3}"
+BASE_LR="${1:-2e-3}"
 SP_LR="${SP_LR:-2e-3}"
 BASE_WD="${BASE_WD:-0.1}"
 TOTAL_STEPS="${TOTAL_STEPS:-15260}"
 WARMUP_STEPS="${WARMUP_STEPS:-400}"
 ANNEAL_STEPS="${ANNEAL_STEPS:-2000}"
-MICRO_BATCH="${MICRO_BATCH:-64}"
-GRAD_ACCUM="${GRAD_ACCUM:-2}"
+MICRO_BATCH="${MICRO_BATCH:-32}"
+GRAD_ACCUM="${GRAD_ACCUM:-4}"
+WAIT_IDLE="${WAIT_IDLE:-1}"
 
 mkdir -p "$OUT_ROOT"
 echo "=== μP Scale-Ladder Overnight Launcher ==="
 echo "UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ) | git: $(git rev-parse --short HEAD)"
-echo "BASE_LR=$BASE_LR SP_LR=$SP_LR BASE_WD=$BASE_WD STEPS=$TOTAL_STEPS MB=$MICRO_BATCH GA=$GRAD_ACCUM"
+echo "BASE_LR=$BASE_LR SP_LR=$SP_LR BASE_WD=$BASE_WD STEPS=$TOTAL_STEPS MB=$MICRO_BATCH GA=$GRAD_ACCUM WAIT_IDLE=$WAIT_IDLE"
 
-wait_for_vram() {
+wait_for_gpu_ready() {
   local need_mib="$1"
+  local ok_streak=0
   while true; do
-    local free_mib
-    free_mib=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | head -n 1 | tr -d ' ')
-    if [[ -n "$free_mib" && "$free_mib" -ge "$need_mib" ]]; then
-      echo "[VRAM OK] free=${free_mib} MiB >= ${need_mib} MiB ($(date -u +%H:%M:%SZ))"
-      break
+    local line util free_mib
+    line=$(nvidia-smi --query-gpu=utilization.gpu,memory.free --format=csv,noheader,nounits | head -n 1)
+    util=$(echo "$line" | awk -F',' '{gsub(/ /,"",$1); print $1}')
+    free_mib=$(echo "$line" | awk -F',' '{gsub(/ /,"",$2); print $2}')
+    if [[ "$WAIT_IDLE" == "1" ]]; then
+      if [[ -n "$free_mib" && "$free_mib" -ge 80000 && -n "$util" && "$util" -le 20 ]]; then
+        ok_streak=$((ok_streak + 1))
+        if [[ "$ok_streak" -ge 2 ]]; then
+          echo "[GPU IDLE OK] util=${util}% free=${free_mib} MiB ($(date -u +%H:%M:%SZ))"
+          break
+        fi
+        sleep 15
+        continue
+      fi
+      ok_streak=0
+      echo "[GPU WAIT IDLE] util=${util:-?}% free=${free_mib:-0} MiB; sleeping 60s ($(date -u +%H:%M:%SZ))"
+      sleep 60
+    else
+      if [[ -n "$free_mib" && "$free_mib" -ge "$need_mib" ]]; then
+        echo "[VRAM OK] free=${free_mib} MiB >= ${need_mib} MiB ($(date -u +%H:%M:%SZ))"
+        break
+      fi
+      echo "[VRAM WAIT] free=${free_mib:-0} MiB < ${need_mib} MiB; sleeping 60s ($(date -u +%H:%M:%SZ))"
+      sleep 60
     fi
-    echo "[VRAM WAIT] free=${free_mib:-0} MiB < ${need_mib} MiB; sleeping 60s ($(date -u +%H:%M:%SZ))"
-    sleep 60
   done
 }
 
 # Step 0: Automated IC-μP1 Coordinate Check on real FineWeb-Edu val.bin
 if [[ ! -f "$OUT_ROOT/coord_check/coord_check.json" ]]; then
-  wait_for_vram 18000
+  wait_for_gpu_ready 18000
   echo ">>> Running GPU IC-μP1 Coordinate Check..."
   "$PYTHON" -u scripts/v3/train_mup_ladder.py \
     --coord-check \
@@ -64,7 +83,7 @@ run_arm() {
     echo ">>> [SKIP] $name already DONE"
     return 0
   fi
-  wait_for_vram "$need_mib"
+  wait_for_gpu_ready "$need_mib"
   echo ">>> [START] $name (mode=$mode d=$d_model s=$seed lr=$lr density=$density) at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   "$PYTHON" -u scripts/v3/train_mup_ladder.py \
     --param-mode "$mode" \
