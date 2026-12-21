@@ -295,7 +295,9 @@ MODEL_SPECS: Dict[str, ModelSpec] = {
         name="pythia-1b-deduped",
         family="pythia",
         repo_id="EleutherAI/pythia-1b-deduped",
-        file_kind="pytorch_bin",
+        # HF bug caught by IC-K5: pytorch_model.bin has identical stale OID (0677b767d0e8)
+        # across all revisions step0..step143000, whereas model.safetensors (F16) is distinct!
+        file_kind="safetensors_single",
         n_steps=143000,
         peak_lr=2.5e-4,
         min_ratio=0.1,
@@ -509,6 +511,8 @@ def download_checkpoint(
 
     if spec.file_kind == "pytorch_bin":
         _get("pytorch_model.bin")
+    elif spec.file_kind == "safetensors_single":
+        _get("model.safetensors")
     elif spec.file_kind == "safetensors_sharded":
         idx_path = _get("model.safetensors.index.json")
         idx = json.loads(idx_path.read_text(encoding="utf-8"))
@@ -581,6 +585,8 @@ def load_checkpoint_tensors(spec: ModelSpec, ckpt_dir: Path) -> Tuple[Dict[str, 
             if isinstance(v, torch.Tensor):
                 raw[k] = v.detach().cpu()
         del sd
+    elif spec.file_kind == "safetensors_single":
+        raw.update(_read_safetensors_file(ckpt_dir / "model.safetensors"))
     elif spec.file_kind == "safetensors_sharded":
         idx = json.loads((ckpt_dir / "model.safetensors.index.json").read_text(encoding="utf-8"))
         expected_keys = set(idx["weight_map"].keys())
