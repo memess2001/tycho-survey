@@ -94,7 +94,7 @@ run_arm() {
     --total-steps "$TOTAL_STEPS" --warmup-steps "$WARMUP_STEPS" --anneal-steps "$ANNEAL_STEPS" \
     --micro-batch "$MICRO_BATCH" --grad-accum "$GRAD_ACCUM" \
     --dataset bin --train-bin "$DATA_DIR/train.bin" --val-bin "$DATA_DIR/val.bin" \
-    --compile --save-ckpts --ckpt-density "$density" --resume \
+    --save-ckpts --ckpt-density "$density" --resume \
     --out-dir "$out_dir"
 }
 
