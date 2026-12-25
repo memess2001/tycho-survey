@@ -167,5 +167,7 @@ Pythia 的学习率随规模变小，所以大模型要走更多步、见更多�
 Antigravity 按 §9 第 1 条修订，提交 7fffe09（v3-roadmap，12-21 07:57 UTC）。我核对了以下几项：
 - 用修订后的汇总 JSON 重跑 `scripts/v3/card_k_refit_check.py`，数字与 §3 完全一致。
 - 报告已改写为三部分描述，撤回“2×/5×”的说法；K-d 注明了步数相差 10.7 倍；记分表补上了研究者，三方齐全。
-- 出处方面，OLMo-2 的 γ 参与衰减，Adam ε 是 OLMo-1 1e-5、OLMo-2 1e-8，都是 Antigravity 引用配置行号查到的，我没有逐行打开原文核对。
-- Singh 等的核查结论是：只在 VGG16/CIFAR-10 上改过学习率，Pythia 上没有做过学习率消融。这也是 Antigravity 读的，我没有复核。
+- 出处方面，OLMo-2 的 γ 参与衰减，Adam ε 是 OLMo-1 1e-5、OLMo-2 1e-8。这些都是 Antigravity 引用配置行号
+  查到的，我没有逐行打开原文核对。
+- Singh 等的核查结论是：只在 VGG16/CIFAR-10 上改过学习率，Pythia 上没有做过学习率消融。
+  这也是 Antigravity 读的，我没有复核。
