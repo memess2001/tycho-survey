@@ -1,0 +1,172 @@
+{
+  "models": {
+    "allenai/olmicro-275m-base": {
+      "n_layers": 10,
+      "hidden_size": 640,
+      "intermediate_size": 5120,
+      "n_heads": 8,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "embed_scale": 25.298221281347036,
+      "layer_types_counts": {
+        "full_attention": 2,
+        "linear_attention": 8
+      },
+      "vocab_size": 100352,
+      "eos_token_id": 100257,
+      "pad_token_id": 100277,
+      "rope_parameters": {
+        "rope_theta": null
+      },
+      "tie_word_embeddings": false,
+      "use_attention_gate": true,
+      "use_head_qk_norm": true
+    },
+    "allenai/olmicro-450m-base": {
+      "n_layers": 15,
+      "hidden_size": 768,
+      "intermediate_size": 6144,
+      "n_heads": 8,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "embed_scale": 27.712812921102035,
+      "layer_types_counts": {
+        "full_attention": 3,
+        "linear_attention": 12
+      },
+      "vocab_size": 100352,
+      "eos_token_id": 100257,
+      "pad_token_id": 100277,
+      "rope_parameters": {
+        "rope_theta": null
+      },
+      "tie_word_embeddings": false,
+      "use_attention_gate": true,
+      "use_head_qk_norm": true
+    },
+    "allenai/olmicro-810m-base": {
+      "n_layers": 15,
+      "hidden_size": 1024,
+      "intermediate_size": 8192,
+      "n_heads": 16,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "embed_scale": 32.0,
+      "layer_types_counts": {
+        "full_attention": 3,
+        "linear_attention": 12
+      },
+      "vocab_size": 100352,
+      "eos_token_id": 100257,
+      "pad_token_id": 100277,
+      "rope_parameters": {
+        "rope_theta": null
+      },
+      "tie_word_embeddings": false,
+      "use_attention_gate": true,
+      "use_head_qk_norm": true
+    },
+    "allenai/olmicro-1.4b-base": {
+      "n_layers": 20,
+      "hidden_size": 1280,
+      "intermediate_size": 10240,
+      "n_heads": 16,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "embed_scale": 35.77708763999664,
+      "layer_types_counts": {
+        "full_attention": 4,
+        "linear_attention": 16
+      },
+      "vocab_size": 100352,
+      "eos_token_id": 100257,
+      "pad_token_id": 100277,
+      "rope_parameters": {
+        "rope_theta": null
+      },
+      "tie_word_embeddings": false,
+      "use_attention_gate": true,
+      "use_head_qk_norm": true
+    },
+    "allenai/olmicro-2.7b-base": {
+      "n_layers": 30,
+      "hidden_size": 1536,
+      "intermediate_size": 12288,
+      "n_heads": 16,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "embed_scale": 39.191835884530846,
+      "layer_types_counts": {
+        "full_attention": 6,
+        "linear_attention": 24
+      },
+      "vocab_size": 100352,
+      "eos_token_id": 100257,
+      "pad_token_id": 100277,
+      "rope_parameters": {
+        "rope_theta": null
+      },
+      "tie_word_embeddings": false,
+      "use_attention_gate": true,
+      "use_head_qk_norm": true
+    }
+  },
+  "load_test_275m": {
+    "ok": true,
+    "compat_shim": "3-line no-op shim for use_kernel_{forward,func}_from_hub & use_kernelized_func (transformers 5.27.1 + s7 missing Python.h)",
+    "pure_pytorch_fallback": true,
+    "load_wall_s": 13.73,
+    "fwd_ms_short_seq": 599.7,
+    "fwd_ms_16x128": 74.4,
+    "n_params": 275493760,
+    "logits_finite": true,
+    "prompt_top5": [
+      " Paris",
+      " London",
+      " Rome",
+      " Berlin",
+      " the"
+    ],
+    "ind_copy_acc_main_16x20": 0.9211,
+    "step0_to_main_pad_rows_norm_ratio": 1.0,
+    "step0_to_main_pad_rows_cos": 1.000005,
+    "gdn_layer0_keys": [
+      "model.layers.0.mlp.gate_proj.weight",
+      "model.layers.0.mlp.up_proj.weight",
+      "model.layers.0.mlp.down_proj.weight",
+      "model.layers.0.input_layernorm.weight",
+      "model.layers.0.post_attention_layernorm.weight",
+      "model.layers.0.linear_attn.A_log",
+      "model.layers.0.linear_attn.dt_bias",
+      "model.layers.0.linear_attn.q_proj.weight",
+      "model.layers.0.linear_attn.k_proj.weight",
+      "model.layers.0.linear_attn.v_proj.weight",
+      "model.layers.0.linear_attn.a_proj.weight",
+      "model.layers.0.linear_attn.b_proj.weight",
+      "model.layers.0.linear_attn.g_proj.weight",
+      "model.layers.0.linear_attn.o_proj.weight",
+      "model.layers.0.linear_attn.q_conv1d.weight",
+      "model.layers.0.linear_attn.k_conv1d.weight",
+      "model.layers.0.linear_attn.v_conv1d.weight",
+      "model.layers.0.linear_attn.o_norm.weight",
+      "model.layers.0.ffn_layernorm.weight",
+      "model.layers.0.post_feedforward_layernorm.weight"
+    ],
+    "full_attn_layer4_keys": [
+      "model.layers.4.self_attn.q_proj.weight",
+      "model.layers.4.self_attn.k_proj.weight",
+      "model.layers.4.self_attn.v_proj.weight",
+      "model.layers.4.self_attn.o_proj.weight",
+      "model.layers.4.self_attn.q_norm.weight",
+      "model.layers.4.self_attn.k_norm.weight",
+      "model.layers.4.self_attn.attn_gate.weight",
+      "model.layers.4.mlp.gate_proj.weight",
+      "model.layers.4.mlp.up_proj.weight",
+      "model.layers.4.mlp.down_proj.weight",
+      "model.layers.4.post_attention_layernorm.weight",
+      "model.layers.4.post_feedforward_layernorm.weight",
+      "model.layers.4.input_layernorm.weight",
+      "model.layers.4.ffn_layernorm.weight"
+    ]
+  }
+}
